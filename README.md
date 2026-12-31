@@ -1,17 +1,31 @@
-# ProceduralGenerationTool
-Exploration of different methods of procedural generation in unity.  Including cellular automata, wave function collapse and room system for rogue lites.
+# ProceduralGenerationTool 2.0
 
-I created this tool at the beginning of 2023, it is the first tool I created for unity, it allows to generate different types of procedural levels both 3D and 2D with different methods. The systems can be improved a lot and isolated more, even this is currently fully functional. I have separated the unity project in a folder in case you want to make a package and import to other projects. In the future if I have time I will improve the tool or rework it.
+A Unity project for generating tile maps, caves, rooms connected by A* corridors, and roguelite dungeons. The editor window brings the four methods and their examples together.
 
-Here are the instructions that I created in Spanish:
+## Open the tool
 
-![Manual instrucciones herramienta tfg Eduard Corral-1-01](https://github.com/edu1010/ProceduralGenerationTool/assets/39130123/f7125665-77b7-4683-b2aa-10ffd868c625)
-![Manual instrucciones herramienta tfg Eduard Corral-1-02](https://github.com/edu1010/ProceduralGenerationTool/assets/39130123/e1d98a00-3ef0-46cd-90d9-1d596d982fa5)
-![Manual instrucciones herramienta tfg Eduard Corral-1-03](https://github.com/edu1010/ProceduralGenerationTool/assets/39130123/efa674e9-6484-4237-8720-9b7b117adbdd)
-![Manual instrucciones herramienta tfg Eduard Corral-1-04](https://github.com/edu1010/ProceduralGenerationTool/assets/39130123/9c459b17-ba22-4c72-a21b-a91700f2256a)
-![Manual instrucciones herramienta tfg Eduard Corral-1-05](https://github.com/edu1010/ProceduralGenerationTool/assets/39130123/167aab52-4418-467a-8b44-4a58ae7475da)
-![Manual instrucciones herramienta tfg Eduard Corral-1-06](https://github.com/edu1010/ProceduralGenerationTool/assets/39130123/49e12afb-6733-4d63-820c-27720bd8ae9a)
-![Manual instrucciones herramienta tfg Eduard Corral-1-07](https://github.com/edu1010/ProceduralGenerationTool/assets/39130123/60beaac3-b437-47db-b773-8ae2e4bc2331)
-![Manual instrucciones herramienta tfg Eduard Corral-1-08](https://github.com/edu1010/ProceduralGenerationTool/assets/39130123/d84a369d-4b72-4d06-9dcd-e2afb7ea68ff)
-![Manual instrucciones herramienta tfg Eduard Corral-1-09](https://github.com/edu1010/ProceduralGenerationTool/assets/39130123/da3d9017-9961-4d17-b4a9-ce7e1f5c3ab1)
-![Manual instrucciones herramienta tfg Eduard Corral-1-10](https://github.com/edu1010/ProceduralGenerationTool/assets/39130123/2639cb74-4626-463d-b3b8-5704c6c10fa2)
+Open the repository folder in Unity. The project is saved in Unity 2022.3 format and was checked with **2022.3.54f1** and **Unity 6.3.6f1**. On first open in Unity 6, Unity updates the project packages and imports the existing assets. The original 3D examples include `.blend` models, which Unity imports through Blender.
+
+In Unity, choose **Tools > Procedural Generation > Open Tool Window**. Select a method from the top of the window.
+
+## Wave Function Collapse
+
+1. Select **Wave Function Collapse**, then **Create New** in **Scene Generator**. The component starts with the included floor and wall rule set.
+2. Set the grid width, height, spacing, and seed. Turn on **Use XZ Plane** for a ground grid, or leave it off for an XY grid.
+3. Click **Generate** to create prefab instances under **Wave Function Output**, then **Frame Output** to see them in the Scene view. In Edit mode, generating and clearing support Undo.
+
+Use **Create New…** in **Rule Set** to copy the sample or start with an empty asset. Add a prefab and a positive weight for each tile. A tile's north edge must match the south edge of its upper neighbour, and its east edge must match the west edge of its right neighbour. Labels are case-sensitive, blank matches blank, and the outer boundary is open. To use different rotations, author a prefab and matching edge labels for each orientation.
+
+The seed reproduces the layout for the same grid and rule set. The solver tries up to **Max Attempts** times on a contradiction and reports when it cannot find a layout. A failed generation preserves the previous result. The grid supports up to 65,536 cells. Enable **Generate On Start** to run the component when the scene starts.
+
+## Rules and examples
+
+The **Open Example Scene** button is available for each existing method. **Open Legacy Level Editor** opens the original multi-level workflow and exposes the new rule settings for those methods.
+
+| Method | Where to configure rules | Scene in `Assets/ProceduralGeneration/Scenes/` |
+| --- | --- | --- |
+| Cellular Automata | Create **Assets > Create > Procedural Generation > Cellular Automata Rules**. Assign it on the component or in the legacy editor. The asset controls the seed, birth and survival thresholds, borders, and how caves are joined or filtered. | `ExempleAutomata.unity` |
+| Connected Rooms | Expand **Room Placement Settings** in the legacy editor or on a `RandomRoomPlacementManager` with an initialized grid. Configure retries, room padding, corridor attempts, and NavMesh generation. | `ExempleRandoomRoomsWaveFunction.unity` |
+| Roguelite Dungeon | Create **Assets > Create > Procedural Generation > Dungeon Generation Rules** and assign it to **Dungeon Rules** in the legacy editor. The asset controls the seed, branching, loops, room spacing, and portal placement. | `ExempleDungeonRogueLite.unity` |
+
+For the original tools and illustrations, see the [Spanish manual in the original repository](https://github.com/edu1010/ProceduralGenerationTool#readme).

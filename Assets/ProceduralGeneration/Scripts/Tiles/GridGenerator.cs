@@ -3,11 +3,9 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using JetBrains.Annotations;
-using Unity.Collections;
 using Unity.VisualScripting;
 using UnityEngine;
 using Random = UnityEngine.Random;
-using Unity.Jobs;
 [System.Serializable]
 [ExecuteAlways]
 public class GridGenerator :ScriptableObject
@@ -60,9 +58,7 @@ public class GridGenerator :ScriptableObject
 
         parent = new GameObject("ParentGrid");
         
-        NativeArray<JobHandle> jobHandleArray = new NativeArray<JobHandle>(verticalSize*horizontalSize,Allocator.Persistent);
-
-
+        nodeList.Clear();
         _grid = new Nodo[verticalSize, horizontalSize];
         int x, z; 
        // floorSize = floor.GetComponent<Renderer>().bounds.size;
@@ -93,16 +89,9 @@ public class GridGenerator :ScriptableObject
             for (z = 1; z <= horizontalSize - 1; z++)
             {
                _grid[x, z].CalculateConections();
-               /*CalculateConnectionsJob calculateConnections =
-                   new CalculateConnectionsJob(_grid[x, z]);
-               calculateConnections.Schedule();*/
-               //jobHandleArray.Append(calculateConections.Schedule());
             }
             
         }
-       // JobHandle.CompleteAll(jobHandleArray);
-
-        _grid[1,2].ShowConections();
         OnComplete?.Invoke();
 
         //RoomGenerator.Instance.GenerateRoom(_grid[horizontalSize/2,verticalSize/2]);
@@ -153,7 +142,6 @@ public class GridGenerator :ScriptableObject
 
         int verticalIteration, horizontalIteration;
 
-        NativeArray<JobHandle> jobHandleArray = new NativeArray<JobHandle>(ySize*xSize,Allocator.Persistent);
         for ( verticalIteration = 0; verticalIteration <= ySize-1; verticalIteration++) // For para el alto 
         {
             for (horizontalIteration = 0; horizontalIteration <= xSize-1; horizontalIteration++){ // For para el ancho
@@ -191,7 +179,6 @@ public class GridGenerator :ScriptableObject
             }
             
         }
-        JobHandle.CompleteAll(jobHandleArray);
         return  (grid,nodeList);
     }
     public void DeleteGrid()
@@ -210,7 +197,7 @@ public class GridGenerator :ScriptableObject
     }
     public Nodo GetRandomNode() 
     {
-        return nodeList[Random.Range(0, nodeList.Count)];
+        return nodeList.Count == 0 ? null : nodeList[Random.Range(0, nodeList.Count)];
     }
     public void OnDrawGizmos()
     {

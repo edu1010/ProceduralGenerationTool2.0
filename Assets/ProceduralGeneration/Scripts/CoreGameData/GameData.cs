@@ -19,12 +19,14 @@ public class GameData : MonoBehaviour
     [SerializeField] public TypeOfEditor typeOfEditor;
     [SerializeField] public TypeOfCreation typeOfCreation;
     [SerializeField] public GridSize gridSize;
+    public RoomPlacementSettings roomPlacementSettings = new RoomPlacementSettings();
     public GameObject floor;
     public DataNeededByMenu infoMenu;
     public RoomGenerator roomGenerator;
     public DungeonGenerator dungeonGenerator;
     public CellularAutomata cellularAutomata;
     public CellularAutomataData cellularAutomataData;
+    public CellularAutomataRules cellularAutomataRules;
     public static GameData Instance;
     public float radiusOFSpawn2d = 2f;
     int indexOfScene = 0;
@@ -119,7 +121,7 @@ public class GameData : MonoBehaviour
                 levels[indexCurrentLevel].levelData.gridGenerator,
                 gridSize.minHeight, gridSize.minWidth,
                 levels[indexCurrentLevel].roomFoldouts.Length,
-                infoMenu.NodeInfoToCollapse, infoMenu.Portal);
+                infoMenu.NodeInfoToCollapse, infoMenu.Portal, roomPlacementSettings);
             randomRoomPlacementManager.CreateNecesaryRooms();
             int i = 0;
             foreach (var room in levels[indexCurrentLevel].levelData.numberOfRooms)
@@ -168,13 +170,8 @@ public class GameData : MonoBehaviour
                 cellularAutomata.nSteps = automatanSteps;
                 cellularAutomata.FillRate = fillRate;
 
-                cellularAutomata.InitAutomata();
             }
-            else
-            {
-
-                cellularAutomata.InitAutomata();
-            }
+            cellularAutomata.InitAutomata(cellularAutomataRules);
         }
 
     }

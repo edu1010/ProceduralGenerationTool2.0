@@ -32,6 +32,10 @@ public class CustomEditor : EditorWindow
     int maxWidth = 10   ;
     int minHeight =4;
     int minWidth=4;
+    [SerializeField] private RoomPlacementSettings roomPlacementSettings = new RoomPlacementSettings();
+    [SerializeField] private CellularAutomataRules cellularAutomataRules;
+    [SerializeField] private DungeonGenerationRules dungeonRules;
+    private SerializedObject windowSettings;
 
     [MenuItem("Tool/Procedural level creator")]
     private static void OpenWindow()
@@ -44,6 +48,7 @@ public class CustomEditor : EditorWindow
     private void OnEnable()
     {
         infoMenu = Resources.Load<DataNeededByMenu>("infoMenu");
+        windowSettings = new SerializedObject(this);
         if(floor== null)
         {
             floor = infoMenu.FloorOfTheGrid;
@@ -59,7 +64,7 @@ public class CustomEditor : EditorWindow
         newLevel.serializedLevelData = new SerializedObject(newLevel.levelData);
         newLevel.roomListProperty = newLevel.serializedLevelData.FindProperty("numberOfRooms");
         
-        newLevel.levelData.gridGenerator = new GridGenerator();
+        newLevel.levelData.gridGenerator = ScriptableObject.CreateInstance<GridGenerator>();
         newLevel.levelData.gridGenerator.floor= floor;
         newLevel.levelData.gridGenerator.horizontalSize= horizontalSizeOfTheGrid;
         newLevel.levelData.gridGenerator.verticalSize= verticalSizeeOfTheGrid;
@@ -106,13 +111,14 @@ public class CustomEditor : EditorWindow
                 minHeight = (int)EditorGUILayout.IntField("Min height:", minHeight);
                 minWidth = (int)EditorGUILayout.IntField("Min width:", minWidth);
                 GUILayout.EndHorizontal();
+                windowSettings.Update();
+                EditorGUILayout.PropertyField(windowSettings.FindProperty(nameof(roomPlacementSettings)), true);
+                windowSettings.ApplyModifiedProperties();
             }
             
         }
-        if(typeOfCreation == TypeOfCreation.RogueLite)
-        {
-            _dungeonGenerator = new DungeonGenerator();
-        }
+        if (typeOfCreation == TypeOfCreation.RogueLite)
+            dungeonRules = (DungeonGenerationRules)EditorGUILayout.ObjectField("Dungeon Rules", dungeonRules, typeof(DungeonGenerationRules), false);
 
         if (typeOfEditor != TypeOfEditor.MANUAL_EDITOR)
         {
@@ -127,9 +133,10 @@ public class CustomEditor : EditorWindow
         if (typeOfCreation == TypeOfCreation.Automata) 
         {
             automataWidth = (int)EditorGUILayout.IntField("Horizontal size of the grid:", automataWidth);
-            automataHeight = (int)EditorGUILayout.IntField("´Vertical size of the grid:", automataHeight);
-            automatanSteps = (int)EditorGUILayout.IntField("´Number of steps:", automatanSteps);
-            fillRate = (float)EditorGUILayout.FloatField("´Fill rate:", fillRate);
+            automataHeight = (int)EditorGUILayout.IntField("Vertical size of the grid:", automataHeight);
+            automatanSteps = (int)EditorGUILayout.IntField("Number of steps:", automatanSteps);
+            fillRate = EditorGUILayout.Slider("Fill rate", fillRate, 0f, 1f);
+            cellularAutomataRules = (CellularAutomataRules)EditorGUILayout.ObjectField("Cellular Automata Rules", cellularAutomataRules, typeof(CellularAutomataRules), false);
             
             //GenerateLevel();
             //return; 
@@ -353,13 +360,11 @@ public class CustomEditor : EditorWindow
 
                     levels[currentLevelIndex].levelData.gridGenerator.GenerateGrid3D(floor);
 
-
-                    SceneButton sceneButton = new SceneButton();
                     SceneButton.gridGenerator = levels[currentLevelIndex].levelData.gridGenerator;
 
                     GameObject gb = new GameObject("RandomPlaceRoomManager");
                     RandomRoomPlacementManager randomRoomPlacementManager = gb.AddComponent<RandomRoomPlacementManager>();
-                    randomRoomPlacementManager.Init(maxHeight, maxWidth, levels[currentLevelIndex].levelData.gridGenerator, minHeight, minWidth, levels[currentLevelIndex].roomListProperty.arraySize, infoMenu.NodeInfoToCollapse, infoMenu.Portal);
+                    randomRoomPlacementManager.Init(maxHeight, maxWidth, levels[currentLevelIndex].levelData.gridGenerator, minHeight, minWidth, levels[currentLevelIndex].roomListProperty.arraySize, infoMenu.NodeInfoToCollapse, infoMenu.Portal, roomPlacementSettings);
                     SceneButton.randomRoomPlacementManager = randomRoomPlacementManager;
                 }
                 else
@@ -369,7 +374,7 @@ public class CustomEditor : EditorWindow
                     /*level.levelData.gridGenerator.GenerateGrid3D(floor);
                     GameObject gb = new GameObject("RandomPlaceRoomManager");
                     RandomRoomPlacementManager randomRoomPlacementManager = gb.AddComponent<RandomRoomPlacementManager>();
-                    randomRoomPlacementManager.Init(maxHeight, maxWidth, level.levelData.gridGenerator, minHeight, minWidth, level.roomListProperty.arraySize, infoMenu.NodeInfoToCollapse, infoMenu.Portal);
+                    randomRoomPlacementManager.Init(maxHeight, maxWidth, level.levelData.gridGenerator, minHeight, minWidth, level.roomListProperty.arraySize, infoMenu.NodeInfoToCollapse, infoMenu.Portal, roomPlacementSettings);
                     randomRoomPlacementManager.CreateNecesaryRooms();*/
 
                 }
@@ -400,12 +405,18 @@ public class CustomEditor : EditorWindow
         }
         
         gd.roomGenerator = _roomGenerator;
-        gd.dungeonGenerator= _dungeonGenerator;
+        if (typeOfCreation == TypeOfCreation.RogueLite && _dungeonGenerator == null)
+            _dungeonGenerator = ScriptableObject.CreateInstance<DungeonGenerator>();
+        if (_dungeonGenerator != null)
+            _dungeonGenerator.Rules = dungeonRules;
+        gd.dungeonGenerator = _dungeonGenerator;
+        gd.cellularAutomataRules = cellularAutomataRules;
         gd.levels = levels;
         gd.typeOfCreation = typeOfCreation;
         gd.typeOfEditor = typeOfEditor;
         gd.floor = floor;
         gd.gridSize = new GridSize(maxHeight, maxWidth, minHeight, minWidth);
+        gd.roomPlacementSettings = roomPlacementSettings;
         gd.infoMenu = infoMenu;
         gd.GameDifficult = GameDifficult;
         gd.NumberOfLevels= levels.Count;

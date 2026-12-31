@@ -1,6 +1,5 @@
- using System.Collections;
+using System.Collections;
 using System.Collections.Generic;
-using UnityEditor;
 using UnityEngine;
 
 
@@ -38,6 +37,14 @@ public class AvalibleRooms : ScriptableObject
     public GameObject[] Room_W;
     public GameObject[] Room_WT;
 
+    /// <summary>Random element, or null for a missing/empty array (instead of an IndexOutOfRangeException).</summary>
+    static GameObject Pick(GameObject[] rooms)
+    {
+        if (rooms == null || rooms.Length == 0)
+            return null;
+        return rooms[Random.Range(0, rooms.Length)];
+    }
+
     public GameObject GetRoom(bool n, bool s, bool e, bool w, bool t)
     {
         if (n)
@@ -47,196 +54,44 @@ public class AvalibleRooms : ScriptableObject
                 if (e)
                 {
                     if (w)
-                    {
-                        if (t)
-                        {
-                            return Room_ENSWT[Random.Range(0, Room_ENSWT.Length)];
-                        }
-                        else
-                        {
-                            return Room_ENSW[Random.Range(0, Room_ENSW.Length)];
-                        }
-                    }
-                    else
-                    {
-                        if (t)
-                        {
-                            return Room_ENST[Random.Range(0, Room_ENST.Length)];
-                        }
-                        else
-                        {
-                            return Room_ENS[Random.Range(0, Room_ENS.Length)];
-                        }
-                    }
+                        return t ? Pick(Room_ENSWT) : Pick(Room_ENSW);
+                    return t ? Pick(Room_ENST) : Pick(Room_ENS);
                 }
-                else
-                {
-                    if (w)
-                    {
-                        if (t)
-                        {
-                            return Room_NSWT[Random.Range(0, Room_NSWT.Length)];
-                        }
-                        else
-                        {
-                            return Room_NSW[Random.Range(0, Room_NSW.Length)];
-                        }
-                    }
-                    else
-                    {
-                        if (t)
-                        {
-                            return Room_NST[Random.Range(0, Room_NST.Length)];
-                        }
-                        else
-                        {
-                            return Room_NS[Random.Range(0, Room_NS.Length)];
-                        }
-                    }
-                }
+                if (w)
+                    return t ? Pick(Room_NSWT) : Pick(Room_NSW);
+                return t ? Pick(Room_NST) : Pick(Room_NS);
             }
-            else
+            if (e)
             {
-                if (e)
-                {
-                    if (w)
-                    {
-                        if (t)
-                        {
-                            return Room_ENWT[Random.Range(0, Room_ENWT.Length)];
-                        }
-                        else
-                        {
-                            return Room_ENW[Random.Range(0, Room_ENW.Length)];
-                        }
-                    }
-                    else
-                    {
-                        if (t)
-                        {
-                            return Room_ENT[Random.Range(0, Room_ENT.Length)];
-                        }
-                        else
-                        {
-                            return Room_EN[Random.Range(0, Room_EN.Length)];
-                        }
-                    }
-                }
-                else
-                {
-                    if (w)
-                    {
-                        if (t)
-                        {
-                            return Room_NWT[Random.Range(0, Room_NWT.Length)];
-                        }
-                        else
-                        {
-                            return Room_NW[Random.Range(0, Room_NW.Length)];
-                        }
-                    }
-                    else
-                    {
-                        if (t)
-                        {
-                            return Room_NT[Random.Range(0, Room_NT.Length)];
-                        }
-                        else
-                        {
-                            return Room_N[Random.Range(0, Room_N.Length)];
-                        }
-                    }
-                }
+                if (w)
+                    return t ? Pick(Room_ENWT) : Pick(Room_ENW);
+                return t ? Pick(Room_ENT) : Pick(Room_EN);
             }
+            if (w)
+                return t ? Pick(Room_NWT) : Pick(Room_NW);
+            return t ? Pick(Room_NT) : Pick(Room_N);
         }
         else if (s)
         {
             if (e)
             {
                 if (w)
-                {
-                    if (t)
-                    {
-                        return Room_ESWT[Random.Range(0, Room_ESWT.Length)];
-                    }
-                    else
-                    {
-                        return Room_ESW[Random.Range(0, Room_ESW.Length)];
-                    }
-                }
-                else
-                {
-                    if (t)
-                    {
-                        return Room_EST[Random.Range(0, Room_EST.Length)];
-                    }
-                    else
-                    {
-                        return Room_ES[Random.Range(0, Room_ES.Length)];
-                    }
-                }
+                    return t ? Pick(Room_ESWT) : Pick(Room_ESW);
+                return t ? Pick(Room_EST) : Pick(Room_ES);
             }
-            else
-            {
-                if (w)
-                {
-                    if (t)
-                    {
-                        return Room_SWT[Random.Range(0, Room_SWT.Length)];
-                    }
-                    else
-                    {
-                        return Room_SW[Random.Range(0, Room_SW.Length)];
-                    }
-                }
-                else
-                {
-                    if (t)
-                    {
-                        return Room_ST[Random.Range(0, Room_ST.Length)];
-                    }
-                    else
-                    {
-                        return Room_S[Random.Range(0, Room_S.Length)];
-                    }
-                }
-            }
+            if (w)
+                return t ? Pick(Room_SWT) : Pick(Room_SW);
+            return t ? Pick(Room_ST) : Pick(Room_S);
         }
         else if (e)
         {
             if (w)
-            {
-                if (t)
-                {
-                    return Room_EWT[Random.Range(0, Room_EWT.Length)];
-                }
-                else
-                {
-                    return Room_EW[Random.Range(0, Room_EW.Length)];
-                }
-            }
-            else
-            {
-                if (t)
-                {
-                    return Room_ET[Random.Range(0, Room_ET.Length)];
-                }
-                else
-                {
-                    return Room_E[Random.Range(0, Room_E.Length)];
-                }
-            }
+                return t ? Pick(Room_EWT) : Pick(Room_EW);
+            return t ? Pick(Room_ET) : Pick(Room_E);
         }
         else if (w)
         {
-            if (t)
-            {
-                return Room_WT[Random.Range(0, Room_WT.Length)];
-            }
-            else
-            {
-                return Room_W[Random.Range(0, Room_W.Length)];
-            }
+            return t ? Pick(Room_WT) : Pick(Room_W);
         }
 
         return null;

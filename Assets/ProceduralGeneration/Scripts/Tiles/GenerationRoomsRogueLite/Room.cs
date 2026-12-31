@@ -9,6 +9,7 @@ public class Room
     private Vector2Int coord;
     public int x => coord.x;
     public int y => coord.y;
+    public Vector2Int Coordinates => coord;
 
     public Dictionary<directions, Room> Neighbours;
     
@@ -53,9 +54,17 @@ public class Room
         {
             Neighbours = new Dictionary<directions, Room>();
         }
-        Neighbours.Add(direction, neighbor);
-        
+        // Indexer instead of Add: connecting the same pair twice must not throw.
+        Neighbours[direction] = neighbor;
+
     }
+
+    internal bool IsConnectedTo(Room other)
+    {
+        return Neighbours != null && Neighbours.ContainsValue(other);
+    }
+
+    public int NeighbourCount => Neighbours == null ? 0 : Neighbours.Count;
     
 }
 public enum directions
