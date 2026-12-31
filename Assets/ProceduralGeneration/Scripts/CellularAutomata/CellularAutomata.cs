@@ -25,7 +25,7 @@ public class CellularAutomata : MonoBehaviour
 
     [Range(0f, 1f)]
     public float FillRate= 0.545f;
-    public int numberOfClusters => GetClusters().Count();
+    public int numberOfClusters => GetClusters(_clusterScratch).Count;
     private Color[] _randomColors ;
    public bool first = true;
 
@@ -50,6 +50,11 @@ public class CellularAutomata : MonoBehaviour
     CellularBorderMode _borderMode = CellularBorderMode.Wall;
     bool _forceBorderWalls = false;
     bool _warnedMissingPrefab = false;
+
+    // Reused scratch collections (generation is synchronous, so sharing them is safe).
+    readonly Queue<Vector2Int> _floodQueue = new Queue<Vector2Int>();
+    readonly List<int> _clusterScratch = new List<int>();
+    readonly HashSet<int> _clusterSeen = new HashSet<int>();
 
     /// <summary>Rules used by the last generation, or null when the original behaviour was used.</summary>
     public CellularAutomataRules ActiveRules => _activeRules;
@@ -141,8 +146,6 @@ public class CellularAutomata : MonoBehaviour
             FindClusters();
             ApplyCaveRules();
 
-           // MergeClusters();
-            //FindClusters();
             first = true;
             doUpdate = true;
             UpdateMap();
@@ -336,7 +339,8 @@ public class CellularAutomata : MonoBehaviour
     /// </summary>
     private void FillCluster(int i, int j, int currentClusterID)
     {
-        Queue<Vector2Int> found = new Queue<Vector2Int>();
+        Queue<Vector2Int> found = _floodQueue;
+        found.Clear();
         _map[i, j] = currentClusterID;
         found.Enqueue(new Vector2Int(i, j));
         while (found.Count > 0)
@@ -373,16 +377,33 @@ public class CellularAutomata : MonoBehaviour
             return;
 
         int largest = sizes.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key).First().Key;
-        List<int> toRemove = new List<int>();
+        int maxId = 0;
+        foreach (int id in sizes.Keys)
+            maxId = Mathf.Max(maxId, id);
+
+        bool[] remove = new bool[maxId + 1];
+        bool any = false;
         foreach (var kv in sizes)
         {
             if (kv.Key == largest)
                 continue; // never remove every cave
             if (keepLargestOnly || kv.Value < minCaveSize)
-                toRemove.Add(kv.Key);
+                any = remove[kv.Key] = true;
         }
-        foreach (int id in toRemove)
-            SetToCluster(id, 1);
+        if (!any)
+            return;
+
+        // One pass over the map instead of one full scan per removed cave.
+        int w = _map.GetLength(0), h = _map.GetLength(1);
+        for (int i = 0; i < w; i++)
+        {
+            for (int j = 0; j < h; j++)
+            {
+                int id = _map[i, j];
+                if (id > 1 && id <= maxId && remove[id])
+                    _map[i, j] = 1;
+            }
+        }
     }
 
     private Dictionary<int, int> GetClusterSizes()
@@ -401,9 +422,9 @@ public class CellularAutomata : MonoBehaviour
         return sizes;
     }
 
-    void MergeClusters()
+    /// <summary>Merges two random caves from <paramref name="clusters"/> (scan order list; it is modified).</summary>
+    void MergeClusters(List<int> clusters)
     {
-        List<int> clusters = GetClusters();
         if (clusters.Count > 1)
         {
             int c1 = clusters[Random.Range(0, clusters.Count)];
@@ -414,14 +435,17 @@ public class CellularAutomata : MonoBehaviour
 
     }
 
-    private List<int> GetClusters()
+    /// <summary>Fills <paramref name="clusters"/> with cave ids in first-seen scan order (x outer, y inner).</summary>
+    private List<int> GetClusters(List<int> clusters)
     {
-        List<int> clusters = new List<int>();
+        clusters.Clear();
         if (_map == null) return clusters;
-        HashSet<int> seen = new HashSet<int>();
-        for (int i = 0; i < _map.GetLength(0); i++)
+        HashSet<int> seen = _clusterSeen;
+        seen.Clear();
+        int w = _map.GetLength(0), h = _map.GetLength(1);
+        for (int i = 0; i < w; i++)
         {
-            for (int j = 0; j < _map.GetLength(1); j++)
+            for (int j = 0; j < h; j++)
             {
                 int id = _map[i, j];
                 if (id > 1 && seen.Add(id))
@@ -434,8 +458,33 @@ public class CellularAutomata : MonoBehaviour
 
     void ConnectClusters(int cluster1, int cluster2)
     {
-        var current = GetRandomFromCluster(cluster1);
-        var end = GetRandomFromCluster(cluster2);
+        // Pick the two endpoints in scan order without allocating a list of cells for each cave.
+        int w = _map.GetLength(0), h = _map.GetLength(1);
+        int count1 = 0, count2 = 0;
+        for (int i = 0; i < w; i++)
+        {
+            for (int j = 0; j < h; j++)
+            {
+                int id = _map[i, j];
+                if (id == cluster1) count1++;
+                else if (id == cluster2) count2++;
+            }
+        }
+        int pick1 = count1 > 0 ? Random.Range(0, count1) : -1;
+        int pick2 = count2 > 0 ? Random.Range(0, count2) : -1;
+        if (pick1 < 0 || pick2 < 0)
+            return;
+
+        Tuple<int, int> current = null, end = null;
+        for (int i = 0; i < w && (current == null || end == null); i++)
+        {
+            for (int j = 0; j < h; j++)
+            {
+                int id = _map[i, j];
+                if (id == cluster1 && pick1-- == 0) current = Tuple.Create(i, j);
+                else if (id == cluster2 && pick2-- == 0) end = Tuple.Create(i, j);
+            }
+        }
         if (current == null || end == null)
             return;
 
@@ -464,24 +513,6 @@ public class CellularAutomata : MonoBehaviour
 
     }
 
-
-    private Tuple<int, int> GetRandomFromCluster(int clusterID)
-    {
-        List<Tuple<int, int>> found = new List<Tuple<int, int>>();
-        for (int i = 0; i < _map.GetLength(0); i++)
-        {
-            for (int j = 0; j < _map.GetLength(1); j++)
-            {
-                if (_map[i, j] == clusterID)
-                    found.Add(Tuple.Create(i, j));
-
-            }
-        }
-        if (found.Count == 0)
-            return null;
-        int rdm = Random.Range(0, found.Count);
-        return found[rdm];
-    }
 
     private Tuple<int, int> ConnectStep(Tuple<int, int> current, Tuple<int, int> goal)
     {
@@ -578,9 +609,10 @@ public class CellularAutomata : MonoBehaviour
         bool warned = false;
         while(doUpdate)
         {
-            if (ShouldMergeClusters() && merges < mergeLimit && numberOfClusters > 1)
+            // One cluster scan feeds both the "more than one cave" check and the merge itself.
+            if (ShouldMergeClusters() && merges < mergeLimit && GetClusters(_clusterScratch).Count > 1)
             {
-                MergeClusters();
+                MergeClusters(_clusterScratch);
                 merges++;
             }
             else

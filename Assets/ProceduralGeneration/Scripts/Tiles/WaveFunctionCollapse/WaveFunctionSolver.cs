@@ -10,7 +10,14 @@ public sealed class WaveFunctionSolver
     private readonly bool[][] possible;
     private readonly bool[] queued;
     private readonly Queue<int> changes = new Queue<int>();
-    private readonly HashSet<string> sockets = new HashSet<string>(StringComparer.Ordinal);
+    // Edge labels interned to ints once (ordinal), indexed [direction][tile].
+    private readonly int[][] socketIds = new int[4][];
+    // Restrict() marks the source cell's sockets with the current stamp instead of filling a HashSet<string>.
+    private readonly int[] socketStamp;
+    private int stamp;
+    // Per-tile weight and weight * ln(weight), computed once with the same expression UpdateCell used.
+    private readonly int[] weights;
+    private readonly double[] weightLogs;
     private readonly SortedSet<(double entropy, int tie, int index)> pending =
         new SortedSet<(double, int, int)>();
     private readonly (double entropy, int tie, int index)[] keys;
@@ -66,6 +73,32 @@ public sealed class WaveFunctionSolver
         keys = new (double, int, int)[possible.Length];
         for (int i = 0; i < possible.Length; i++)
             possible[i] = new bool[tiles.Length];
+
+        weights = new int[tiles.Length];
+        weightLogs = new double[tiles.Length];
+        for (int i = 0; i < tiles.Length; i++)
+        {
+            int weight = tiles[i].weight;
+            weights[i] = weight;
+            weightLogs[i] = weight * Math.Log(weight);
+        }
+
+        var ids = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int d = 0; d < 4; d++)
+        {
+            socketIds[d] = new int[tiles.Length];
+            for (int i = 0; i < tiles.Length; i++)
+            {
+                string socket = tiles[i].Socket(d);
+                if (!ids.TryGetValue(socket, out int id))
+                {
+                    id = ids.Count;
+                    ids.Add(socket, id);
+                }
+                socketIds[d][i] = id;
+            }
+        }
+        socketStamp = new int[ids.Count];
     }
 
     private bool Attempt()
@@ -87,13 +120,13 @@ public sealed class WaveFunctionSolver
             int index = pending.Min.index;
             double totalWeight = 0;
             for (int i = 0; i < tiles.Length; i++)
-                if (possible[index][i]) totalWeight += tiles[i].weight;
+                if (possible[index][i]) totalWeight += weights[i];
 
             double roll = random.NextDouble() * totalWeight;
             for (int i = 0; i < tiles.Length; i++)
             {
                 if (!possible[index][i]) continue;
-                roll -= tiles[i].weight;
+                roll -= weights[i];
                 if (roll >= 0) continue;
                 Array.Clear(possible[index], 0, tiles.Length);
                 possible[index][i] = true;
@@ -109,12 +142,12 @@ public sealed class WaveFunctionSolver
         pending.Remove(keys[index]);
         double total = 0, weightedLog = 0;
         int count = 0;
-        for (int i = 0; i < tiles.Length; i++)
+        bool[] options = possible[index];
+        for (int i = 0; i < options.Length; i++)
         {
-            if (!possible[index][i]) continue;
-            int weight = tiles[i].weight;
-            total += weight;
-            weightedLog += weight * Math.Log(weight);
+            if (!options[i]) continue;
+            total += weights[i];
+            weightedLog += weightLogs[i];
             count++;
         }
         if (count == 0) return false;
@@ -148,16 +181,23 @@ public sealed class WaveFunctionSolver
 
     private bool Restrict(int source, int target, int direction)
     {
-        sockets.Clear();
-        for (int i = 0; i < tiles.Length; i++)
-            if (possible[source][i]) sockets.Add(tiles[i].Socket(direction));
+        if (++stamp == int.MaxValue)
+        {
+            Array.Clear(socketStamp, 0, socketStamp.Length);
+            stamp = 1;
+        }
+
+        bool[] from = possible[source], to = possible[target];
+        int[] outgoing = socketIds[direction];
+        for (int i = 0; i < from.Length; i++)
+            if (from[i]) socketStamp[outgoing[i]] = stamp;
 
         bool changed = false;
-        int opposite = (direction + 2) % 4;
-        for (int i = 0; i < tiles.Length; i++)
+        int[] incoming = socketIds[(direction + 2) % 4];
+        for (int i = 0; i < to.Length; i++)
         {
-            if (!possible[target][i] || sockets.Contains(tiles[i].Socket(opposite))) continue;
-            possible[target][i] = false;
+            if (!to[i] || socketStamp[incoming[i]] == stamp) continue;
+            to[i] = false;
             changed = true;
         }
         return !changed || UpdateCell(target);
