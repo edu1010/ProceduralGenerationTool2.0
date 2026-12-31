@@ -30,7 +30,6 @@ public class CellularAutomata : MonoBehaviour
    public bool first = true;
 
     [SerializeField, HideInInspector] private GameObject parent;
-    GameObject tempGB;
     public bool doUpdate=false;
     public List<GameObject> posibleEvent=new List<GameObject>();
     public List<GameObject> portalEvent=new List<GameObject>();
@@ -71,34 +70,22 @@ public class CellularAutomata : MonoBehaviour
                 Vector3 pos = new Vector3(i - w / 2 + 0.5f, j - h / 2 + 0.5f, 0);
                 if (_map[i, j] == 1)
                 {
-                    tempGB = InstantiateCell(wall, pos);
+                    InstantiateCell(wall, pos);
                 }
                 else
                 {
-                    tempGB = InstantiateCell(floor, pos);
-                    if (tempGB != null)
-                        posibleEvent.Add(tempGB);
+                    GameObject cell = InstantiateCell(floor, pos);
+                    if (cell != null)
+                        posibleEvent.Add(cell);
                     // Random.Range is evaluated first (as originally) to keep the same random sequence.
-                    if (Random.Range(1, 10) > 5 && portalCreated == false && portal != null)
+                    bool choosePortal = Random.Range(1, 10) > 5 || j > h - 2;
+                    if (choosePortal && !portalCreated && portal != null)
                     {
-                        GameObject p = Instantiate(portal, pos, Quaternion.identity);
+                        GameObject p = Instantiate(portal, pos, Quaternion.identity, parent.transform);
                         portalCreated = true;
                         portalEvent.Add(p);
-                        p.transform.parent = parent.transform;
-                    }
-                    else
-                    {
-                        if (j > h - 2 && portalCreated == false && portal != null)
-                        {
-                            GameObject p = Instantiate(portal, pos, Quaternion.identity);
-                            portalCreated = true;
-                            portalEvent.Add(p);
-                            p.transform.parent = parent.transform;
-                        }
                     }
                 }
-                if (tempGB != null)
-                    tempGB.transform.parent = parent.transform;
 
             }
         }
@@ -115,7 +102,7 @@ public class CellularAutomata : MonoBehaviour
             }
             return null;
         }
-        return Instantiate(prefab, pos, Quaternion.identity);
+        return Instantiate(prefab, pos, Quaternion.identity, parent.transform);
     }
 
     public void InitAutomata()
@@ -201,25 +188,27 @@ public class CellularAutomata : MonoBehaviour
     private void SmoothMap()
     {
         int steps = EffectiveSteps;
+        if (steps <= 0) return;
+
+        var next = new int[Width, Height];
         for (int i = 0; i < steps; i++)
         {
-            DoSmoothstep();
+            DoSmoothstep(next);
+            (next, _map) = (_map, next);
+            if (_forceBorderWalls)
+                ForceBorderWalls();
         }
     }
 
-    private void DoSmoothstep()
+    private void DoSmoothstep(int[,] next)
     {
-        int[,] tempMap = new int[Width, Height];
         for (int i = 0; i < Width; i++)
         {
             for (int j = 0; j < Height; j++)
             {
-                tempMap[i, j] = GetsFilledAutomata(i, j) ? 1 : 0;
+                next[i, j] = GetsFilledAutomata(i, j) ? 1 : 0;
             }
         }
-        _map = tempMap;
-        if (_forceBorderWalls)
-            ForceBorderWalls();
     }
 
     private void ForceBorderWalls()

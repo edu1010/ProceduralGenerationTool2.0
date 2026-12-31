@@ -18,9 +18,80 @@ public sealed class WaveFunctionSolver
     // Per-tile weight and weight * ln(weight), computed once with the same expression UpdateCell used.
     private readonly int[] weights;
     private readonly double[] weightLogs;
-    private readonly SortedSet<(double entropy, int tie, int index)> pending =
-        new SortedSet<(double, int, int)>();
-    private readonly (double entropy, int tie, int index)[] keys;
+    private readonly CellHeap pending;
+
+    // At most one entry per unresolved cell. Propagation can raise or lower weighted entropy.
+    private sealed class CellHeap
+    {
+        private readonly int[] heap, position;
+        private readonly (double entropy, int tie)[] keys;
+        public int Count { get; private set; }
+        public int Min => heap[0];
+
+        public CellHeap(int size)
+        {
+            heap = new int[size];
+            position = new int[size];
+            keys = new (double, int)[size];
+        }
+
+        public void Reset(Random random)
+        {
+            Count = 0;
+            Array.Fill(position, -1);
+            for (int i = 0; i < keys.Length; i++) keys[i].tie = random.Next();
+        }
+
+        private bool Earlier(int a, int b)
+        {
+            int order = keys[a].entropy.CompareTo(keys[b].entropy);
+            if (order != 0) return order < 0;
+            if (keys[a].tie != keys[b].tie) return keys[a].tie < keys[b].tie;
+            return a < b;
+        }
+
+        public void Set(int cell, double entropy)
+        {
+            keys[cell].entropy = entropy;
+            int slot = position[cell];
+            Place(slot < 0 ? Count++ : slot, cell);
+        }
+
+        public void Remove(int cell)
+        {
+            int slot = position[cell];
+            if (slot < 0) return;
+            position[cell] = -1;
+            Count--;
+            if (slot < Count) Place(slot, heap[Count]);
+        }
+
+        private void Move(int slot, int cell)
+        {
+            heap[slot] = cell;
+            position[cell] = slot;
+        }
+
+        private void Place(int slot, int cell)
+        {
+            while (slot > 0)
+            {
+                int parent = (slot - 1) / 2;
+                if (!Earlier(cell, heap[parent])) break;
+                Move(slot, heap[parent]);
+                slot = parent;
+            }
+            while (2 * slot + 1 < Count)
+            {
+                int child = 2 * slot + 1;
+                if (child + 1 < Count && Earlier(heap[child + 1], heap[child])) child++;
+                if (!Earlier(heap[child], cell)) break;
+                Move(slot, heap[child]);
+                slot = child;
+            }
+            Move(slot, cell);
+        }
+    }
 
     public static bool TrySolve(WaveFunctionRule[] tiles, int width, int height, int seed,
         int maxAttempts, out int[] result, out string error)
@@ -70,7 +141,7 @@ public sealed class WaveFunctionSolver
         random = new Random(seed);
         possible = new bool[width * height][];
         queued = new bool[possible.Length];
-        keys = new (double, int, int)[possible.Length];
+        pending = new CellHeap(possible.Length);
         for (int i = 0; i < possible.Length; i++)
             possible[i] = new bool[tiles.Length];
 
@@ -103,13 +174,12 @@ public sealed class WaveFunctionSolver
 
     private bool Attempt()
     {
-        pending.Clear();
+        pending.Reset(random);
         changes.Clear();
         Array.Clear(queued, 0, queued.Length);
         for (int i = 0; i < possible.Length; i++)
         {
             Array.Fill(possible[i], true);
-            keys[i] = (0, random.Next(), i);
             UpdateCell(i);
         }
 
@@ -117,7 +187,7 @@ public sealed class WaveFunctionSolver
         while (Propagate())
         {
             if (pending.Count == 0) return true;
-            int index = pending.Min.index;
+            int index = pending.Min;
             double totalWeight = 0;
             for (int i = 0; i < tiles.Length; i++)
                 if (possible[index][i]) totalWeight += weights[i];
@@ -139,7 +209,6 @@ public sealed class WaveFunctionSolver
 
     private bool UpdateCell(int index)
     {
-        pending.Remove(keys[index]);
         double total = 0, weightedLog = 0;
         int count = 0;
         bool[] options = possible[index];
@@ -153,9 +222,9 @@ public sealed class WaveFunctionSolver
         if (count == 0) return false;
         if (count > 1)
         {
-            keys[index].entropy = Math.Log(total) - weightedLog / total;
-            pending.Add(keys[index]);
+            pending.Set(index, Math.Log(total) - weightedLog / total);
         }
+        else pending.Remove(index);
         if (!queued[index])
         {
             queued[index] = true;
