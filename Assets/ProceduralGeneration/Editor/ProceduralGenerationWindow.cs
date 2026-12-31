@@ -17,7 +17,8 @@ namespace ProceduralGenerationTool.EditorTools
             WaveFunctionCollapse,
             CellularAutomata,
             ConnectedRooms,
-            RogueliteDungeon
+            RogueliteDungeon,
+            Planet
         }
 
         private struct Example
@@ -33,7 +34,8 @@ namespace ProceduralGenerationTool.EditorTools
             new GUIContent("Wave Function Collapse", "Standalone tile layout generator driven by a rule set."),
             new GUIContent("Cellular Automata", "Cave-like maps grown from random noise."),
             new GUIContent("Connected Rooms", "Rooms placed on a grid and joined by corridors."),
-            new GUIContent("Roguelite Dungeon", "Room-by-room dungeon built from room prefabs.")
+            new GUIContent("Roguelite Dungeon", "Room-by-room dungeon built from room prefabs."),
+            new GUIContent("Planet", "Noise-displaced icosphere planet with oceans, ridges and craters.")
         };
 
         private static readonly Example[] examples =
@@ -80,8 +82,10 @@ namespace ProceduralGenerationTool.EditorTools
         [SerializeField] private WaveFunctionGenerator generator;
         [SerializeField] private bool showRules = true;
         [SerializeField] private Vector2 scroll;
+        [SerializeField] private ProceduralGenerationTool.Planets.ProceduralPlanet planet;
 
         private SerializedObject serializedGenerator;
+        private SerializedObject serializedPlanet;
         private UnityEditor.Editor ruleSetEditor;
         private GUIStyle headerStyle;
         private GUIStyle stepStyle;
@@ -103,6 +107,25 @@ namespace ProceduralGenerationTool.EditorTools
             window.SetGenerator(target);
         }
 
+        [MenuItem(MenuRoot + "Planet Generator", priority = 1)]
+        public static void OpenPlanetMenu() => OpenPlanet(null);
+
+        public static void OpenPlanet(ProceduralGenerationTool.Planets.ProceduralPlanet target)
+        {
+            Open();
+            var window = GetWindow<ProceduralGenerationWindow>();
+            window.SetMethod(Method.Planet);
+            if (target != null) window.SetPlanet(target);
+            else if (window.planet == null) window.SetPlanet(PlanetEditorUtility.FromSelection());
+        }
+
+        [MenuItem(MenuRoot + "Create Procedural Planet", priority = 21)]
+        private static void CreatePlanetMenu()
+        {
+            var created = PlanetEditorUtility.CreatePlanet();
+            if (HasOpenInstances<ProceduralGenerationWindow>()) GetWindow<ProceduralGenerationWindow>().SetPlanet(created);
+        }
+
         [MenuItem(MenuRoot + "Create Wave Function Generator", priority = 20)]
         private static void CreateGeneratorMenu()
         {
@@ -119,6 +142,7 @@ namespace ProceduralGenerationTool.EditorTools
             Undo.undoRedoPerformed += Repaint;
             EditorSceneManager.activeSceneChangedInEditMode += OnSceneChanged;
             if (generator == null) generator = WaveFunctionEditorUtility.FromSelection();
+            if (planet == null) planet = PlanetEditorUtility.FromSelection();
         }
 
         private void OnDisable()
@@ -132,6 +156,7 @@ namespace ProceduralGenerationTool.EditorTools
         private void OnSceneChanged(UnityEngine.SceneManagement.Scene from, UnityEngine.SceneManagement.Scene to)
         {
             serializedGenerator = null;
+            serializedPlanet = null;
             Repaint();
         }
 
@@ -141,6 +166,13 @@ namespace ProceduralGenerationTool.EditorTools
             if (selected != null && selected != generator)
             {
                 SetGenerator(selected);
+                Repaint();
+            }
+
+            var selectedPlanet = PlanetEditorUtility.FromSelection();
+            if (selectedPlanet != null && selectedPlanet != planet)
+            {
+                SetPlanet(selectedPlanet);
                 Repaint();
             }
         }
@@ -164,6 +196,17 @@ namespace ProceduralGenerationTool.EditorTools
             serializedGenerator = null;
         }
 
+        private void SetPlanet(ProceduralGenerationTool.Planets.ProceduralPlanet value)
+        {
+            if (value != null && !PlanetEditorUtility.IsSceneObject(value))
+            {
+                ShowNotification(new GUIContent("Use a planet in the scene, not a prefab asset."));
+                return;
+            }
+            planet = value;
+            serializedPlanet = null;
+        }
+
         private void InitStyles()
         {
             if (headerStyle != null) return;
@@ -179,12 +222,13 @@ namespace ProceduralGenerationTool.EditorTools
             EditorGUILayout.LabelField("Procedural Generation Tool", headerStyle);
             EditorGUILayout.Space(4);
 
-            int picked = GUILayout.SelectionGrid((int)method, methodTabs, 2, GUILayout.Height(44));
+            int picked = GUILayout.SelectionGrid((int)method, methodTabs, 2, GUILayout.Height(22 * ((methodTabs.Length + 1) / 2)));
             if (picked != (int)method) SetMethod((Method)picked);
 
             EditorGUILayout.Space(6);
             scroll = EditorGUILayout.BeginScrollView(scroll);
             if (method == Method.WaveFunctionCollapse) DrawWaveFunction();
+            else if (method == Method.Planet) DrawPlanet();
             else DrawExample(examples[(int)method - 1]);
             EditorGUILayout.EndScrollView();
         }
@@ -389,6 +433,72 @@ namespace ProceduralGenerationTool.EditorTools
             WaveFunctionEditorUtility.DrawStatus(generator);
             if (hasOutput)
                 EditorGUILayout.LabelField($"Current output: {generator.Output.childCount} tiles under \"{generator.Output.name}\".", EditorStyles.miniLabel);
+        }
+
+        // ---------------------------------------------------------------- Planet
+
+        private void DrawPlanet()
+        {
+            EditorGUILayout.HelpBox(
+                "Builds a sphere from a subdivided icosahedron and pushes each vertex out by layered seeded noise. " +
+                "The mesh is rebuilt from the settings on load, so scenes stay small; use Save Mesh… to keep a fixed asset.",
+                MessageType.None);
+
+            if (EditorApplication.isPlaying)
+                EditorGUILayout.HelpBox("Play Mode: settings changes are lost when you exit.", MessageType.Warning);
+
+            Section("Scene Planet");
+            EditorGUI.BeginChangeCheck();
+            var picked = (ProceduralGenerationTool.Planets.ProceduralPlanet)EditorGUILayout.ObjectField(
+                new GUIContent("Planet", "ProceduralPlanet component in the open scene."),
+                planet, typeof(ProceduralGenerationTool.Planets.ProceduralPlanet), true);
+            if (EditorGUI.EndChangeCheck())
+            {
+                SetPlanet(picked);
+                GUIUtility.ExitGUI();
+            }
+
+            var selected = PlanetEditorUtility.FromSelection();
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button(new GUIContent("Create", "Add a planet with default settings to the scene (undoable).")))
+                {
+                    SetPlanet(PlanetEditorUtility.CreatePlanet());
+                    GUIUtility.ExitGUI();
+                }
+                using (new EditorGUI.DisabledScope(selected == null || selected == planet))
+                {
+                    if (GUILayout.Button("Use Selected"))
+                    {
+                        SetPlanet(selected);
+                        GUIUtility.ExitGUI();
+                    }
+                }
+                if (GUILayout.Button("Find in Scene"))
+                {
+                    var found = PlanetEditorUtility.FindFirstInScene();
+                    if (found != null) SetPlanet(found);
+                    else ShowNotification(new GUIContent("No Procedural Planet in the open scenes."));
+                    GUIUtility.ExitGUI();
+                }
+            }
+
+            if (planet == null)
+            {
+                EditorGUILayout.HelpBox("Create a planet, or select one in the Hierarchy, to continue.", MessageType.Info);
+                return;
+            }
+
+            if (serializedPlanet == null || serializedPlanet.targetObject != planet)
+                serializedPlanet = new SerializedObject(planet);
+            serializedPlanet.Update();
+
+            Section("Settings");
+            PlanetEditorUtility.DrawSettings(serializedPlanet);
+            serializedPlanet.ApplyModifiedProperties();
+
+            Section("Generate");
+            PlanetEditorUtility.DrawActions(planet);
         }
 
         // ---------------------------------------------------------------- Legacy examples

@@ -1,6 +1,6 @@
 # ProceduralGenerationTool 2.0
 
-A Unity project for generating tile maps, caves, rooms connected by A* corridors, and roguelite dungeons. The editor window brings the four methods and their examples together.
+A Unity project for generating tile maps, caves, connected rooms, roguelite dungeons, and planets. The editor window brings the methods and their examples together.
 
 ## Open the tool
 
@@ -17,6 +17,14 @@ In Unity, choose **Tools > Procedural Generation > Open Tool Window**. Select a 
 Use **Create New…** in **Rule Set** to copy the sample or start with an empty asset. Add a prefab and a positive weight for each tile. A tile's north edge must match the south edge of its upper neighbour, and its east edge must match the west edge of its right neighbour. Labels are case-sensitive, blank matches blank, and the outer boundary is open. To use different rotations, author a prefab and matching edge labels for each orientation.
 
 The seed reproduces the layout for the same grid and rule set. The solver tries up to **Max Attempts** times on a contradiction and reports when it cannot find a layout. A failed generation preserves the previous result. The grid supports up to 65,536 cells. Enable **Generate On Start** to run the component when the scene starts.
+
+## Procedural planets
+
+Open **Tools > Procedural Generation > Planet Generator** and click **Create**. Adjust the seed, radius, subdivisions, terrain, and colour gradients. Enable the ocean, add craters, or adjust the polar ice for different surfaces. Use **Generate** to rebuild the mesh and **Frame** to see it in the Scene view.
+
+The component rebuilds its mesh from the saved scene settings. Use **Save Mesh…** to store the current result as a Unity mesh asset. The included surface material uses vertex colours with Unity's Built-in Render Pipeline.
+
+The generator builds a welded icosphere and applies seeded radial displacement on the CPU. The project took general inspiration from [Sebastian Lague's Solar System experiment](https://github.com/SebLague/Solar-System/tree/Development).
 
 ## Rules and examples
 
