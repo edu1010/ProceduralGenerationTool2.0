@@ -94,6 +94,53 @@ public class IndependentRoom : MonoBehaviour
         return _corner;
     }
 
+    /// <summary>
+    /// Grid rectangle covered by the room (walls, corners and floor). RectInt.x/y are the grid x/z of the
+    /// lower corner; xMax/yMax are exclusive.
+    /// </summary>
+    public bool TryGetGridBounds(out RectInt bounds)
+    {
+        bool any = false;
+        int minX = 0, minZ = 0, maxX = 0, maxZ = 0;
+        Accumulate(_walls, ref any, ref minX, ref minZ, ref maxX, ref maxZ);
+        Accumulate(_corner, ref any, ref minX, ref minZ, ref maxX, ref maxZ);
+        Accumulate(_floor, ref any, ref minX, ref minZ, ref maxX, ref maxZ);
+        bounds = any ? new RectInt(minX, minZ, maxX - minX + 1, maxZ - minZ + 1) : default;
+        return any;
+    }
+
+    private static void Accumulate(List<Nodo> nodes, ref bool any, ref int minX, ref int minZ, ref int maxX, ref int maxZ)
+    {
+        foreach (Nodo n in nodes)
+        {
+            if (n == null) continue;
+            if (!any)
+            {
+                minX = maxX = n.x;
+                minZ = maxZ = n.z;
+                any = true;
+                continue;
+            }
+            if (n.x < minX) minX = n.x;
+            if (n.x > maxX) maxX = n.x;
+            if (n.z < minZ) minZ = n.z;
+            if (n.z > maxZ) maxZ = n.z;
+        }
+    }
+
+    /// <summary>True if a legacy portal pair already links this room with <paramref name="other"/>.</summary>
+    public bool HasPortalTo(IndependentRoom other)
+    {
+        foreach (TeleportStruct p in portalsData)
+        {
+            if ((p.startRoom == this && p.roomToConect == other) || (p.startRoom == other && p.roomToConect == this))
+                return true;
+        }
+        return false;
+    }
+
+    // Note: GetRandomWall/GetRandomFloor never return the last element (Random.Range(0, Count - 1)); kept as-is so
+    // seeded events and portal placement keep their original sequence.
     public Nodo GetRandomWall()
     {
         if (_walls.Count == 0) return null;

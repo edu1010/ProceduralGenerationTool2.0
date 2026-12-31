@@ -97,12 +97,22 @@ public class GridGenerator :ScriptableObject
         //RoomGenerator.Instance.GenerateRoom(_grid[horizontalSize/2,verticalSize/2]);
     }
 
+    /// <summary>
+    /// floorSize is not serialized, so after a domain reload it is zero and every prefab would be spawned at the
+    /// origin (the previous check also dereferenced a null floor). Recompute it on demand.
+    /// </summary>
+    private void EnsureFloorSize()
+    {
+        if (floorSize != Vector3.zero || floor == null)
+            return;
+        Renderer r = floor.GetComponent<Renderer>();
+        if (r != null)
+            floorSize = r.bounds.size;
+    }
+
     public GameObject InstantiatePrefab(GameObject gb, Nodo nodoWithPos)
     {
-        if (floor==null)
-        {
-            floorSize = floor.GetComponent<Renderer>().bounds.size;
-        }
+        EnsureFloorSize();
         Vector3 position = new Vector3(nodoWithPos.x * floorSize.x, 0, nodoWithPos.z * floorSize.z);
 
         GameObject obectToSpawn = Instantiate(gb, position, Quaternion.identity);
@@ -117,10 +127,7 @@ public class GridGenerator :ScriptableObject
     } 
     public GameObject InstantiatePrefab(GameObject gb, Nodo nodoWithPos,Transform parentOfPrefab)
     {
-        if (floor==null)
-        {
-            floorSize = floor.GetComponent<Renderer>().bounds.size;
-        }
+        EnsureFloorSize();
         Vector3 position = new Vector3(nodoWithPos.x * floorSize.x, 0, nodoWithPos.z * floorSize.z);
         GameObject obectToSpawn = Instantiate(gb, position, Quaternion.identity, parentOfPrefab);
         nodoWithPos.asociateGameObjectWithNode = obectToSpawn;

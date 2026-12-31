@@ -26,6 +26,12 @@ The component rebuilds its mesh from the saved scene settings. Use **Save Meshâ€
 
 The generator builds a welded icosphere and applies seeded radial displacement on the CPU. The project took general inspiration from [Sebastian Lague's Solar System experiment](https://github.com/SebLague/Solar-System/tree/Development).
 
+## Connected rooms
+
+**Connect Rooms** searches for walkable corridors between separate groups of rooms, trying nearby rooms and their available outward-facing doors first. The inspector reports how many groups remain disconnected and where to find their rooms. Use **Room Padding** to leave routing space, and **Use Fixed Seed** to reproduce placement in a new grid.
+
+Turn on **Allow Portal Fallback** if you want to link the remaining groups with paired portals after corridor routing finishes.
+
 ## Rules and examples
 
 The **Open Example Scene** button is available for each existing method. **Open Legacy Level Editor** opens the original multi-level workflow and exposes the new rule settings for those methods.

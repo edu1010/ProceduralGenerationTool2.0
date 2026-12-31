@@ -26,17 +26,17 @@ public class RandomCreationOfRoomsEditor : Editor
         EditorGUILayout.Space();
         using (new EditorGUI.DisabledScope(!randomCreation.HasGridGenerator))
         {
-            if (GUILayout.Button("Create rooms and conections"))
+            if (GUILayout.Button(new GUIContent("Create rooms and conections", "Place the rooms, then connect them with corridors.")))
             {
                 randomCreation.CreateNecesaryRooms();
             }
-            if (GUILayout.Button("Connect rooms"))
+            if (GUILayout.Button(new GUIContent("Connect rooms", "Link rooms that cannot reach each other yet. Existing corridors and portals are kept and never duplicated.")))
             {
                 randomCreation.ConnectRoom();
             }
         }
 
-        DrawReport(randomCreation.LastReport);
+        DrawReport(randomCreation.LastReport, randomCreation.PlacementSettings);
     }
 
     static void DrawValidation(RandomRoomPlacementManager m)
@@ -52,18 +52,80 @@ public class RandomCreationOfRoomsEditor : Editor
             EditorGUILayout.HelpBox("Min equals max with exclusive max size: that size is always used.", MessageType.None);
         if (m.numberOfRooms < 2)
             EditorGUILayout.HelpBox("At least 2 rooms are needed to create connections.", MessageType.None);
+        if (m.corridorGameobject == null)
+            EditorGUILayout.HelpBox("No corridor prefab (Corridor Gameobject): rooms cannot be connected by corridors.", MessageType.Warning);
+        if (s.allowPortalFallback && m.portal == null)
+            EditorGUILayout.HelpBox("Portal fallback is enabled but no Portal prefab is assigned.", MessageType.Warning);
+        if (s.roomPadding == 0)
+            EditorGUILayout.HelpBox("Room padding 0 lets rooms touch; touching walls cannot get doors. Padding 1+ leaves room for corridors.", MessageType.None);
     }
 
-    static void DrawReport(RoomPlacementReport r)
+    static void DrawReport(RoomPlacementReport r, RoomPlacementSettings s)
     {
-        if (r.roomsRequested == 0 && r.corridorsCreated == 0 && r.portalPairsCreated == 0)
+        if (r.roomsRequested == 0 && r.connectionStatus == RoomConnectionStatus.NotRun)
             return;
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Last generation", EditorStyles.boldLabel);
-        EditorGUILayout.LabelField("Rooms placed", $"{r.roomsPlaced} / {r.roomsRequested}");
-        EditorGUILayout.LabelField("Rooms failed", r.roomsFailed.ToString());
-        EditorGUILayout.LabelField("Corridors", r.corridorsCreated.ToString());
-        EditorGUILayout.LabelField("Portal pairs (fallback)", r.portalPairsCreated.ToString());
+        if (r.roomsRequested > 0)
+        {
+            EditorGUILayout.LabelField("Rooms placed", $"{r.roomsPlaced} / {r.roomsRequested}");
+            EditorGUILayout.LabelField("Rooms failed", r.roomsFailed.ToString());
+        }
+        if (r.connectionStatus == RoomConnectionStatus.NotRun)
+            return;
+
+        EditorGUILayout.LabelField("Connected Rooms", EditorStyles.boldLabel);
+        EditorGUILayout.LabelField("Status", StatusLabel(r.connectionStatus));
+        EditorGUILayout.LabelField("Rooms considered", r.roomsConsidered.ToString());
+        EditorGUILayout.LabelField("Corridors (this run / kept)", $"{r.corridorsCreated} / {r.existingCorridors}");
+        EditorGUILayout.LabelField("Walkable groups", r.disconnectedComponents.ToString());
+        if (r.disconnectedComponents > 1)
+            EditorGUILayout.LabelField("Largest group", $"{r.largestComponentRooms} rooms");
+        if (r.portalPairsCreated > 0 || r.componentsWithPortals != r.disconnectedComponents)
+        {
+            EditorGUILayout.LabelField("Portal pairs (fallback, this run)", r.portalPairsCreated.ToString());
+            EditorGUILayout.LabelField("Groups incl. portals", r.componentsWithPortals.ToString());
+        }
+        EditorGUILayout.LabelField("Searches (skipped pairs)", $"{r.pathSearches} ({r.roomPairsSkipped})");
+        EditorGUILayout.LabelField("States expanded", r.searchExpansions.ToString());
+
+        switch (r.connectionStatus)
+        {
+            case RoomConnectionStatus.MissingGrid:
+                EditorGUILayout.HelpBox("No grid: generate the level again from the tool window.", MessageType.Error);
+                break;
+            case RoomConnectionStatus.Connected:
+                EditorGUILayout.HelpBox("Every room can be reached by walking through corridors.", MessageType.Info);
+                break;
+            case RoomConnectionStatus.ConnectedWithPortals:
+                EditorGUILayout.HelpBox($"No corridor could reach some rooms; they are linked by portals only: {r.disconnectedRooms}", MessageType.Warning);
+                break;
+            case RoomConnectionStatus.Disconnected:
+                string hint = s.allowPortalFallback ? "" : " Increase Room Padding or the grid size, or enable Allow Portal Fallback.";
+                EditorGUILayout.HelpBox($"{r.disconnectedComponents - 1} group(s) cannot be reached from the largest one: {r.disconnectedRooms}.{hint}", MessageType.Warning);
+                break;
+        }
+        if (r.roomsWithoutDoorCandidates > 0)
+            EditorGUILayout.HelpBox($"{r.roomsWithoutDoorCandidates} unreachable room(s) have no free wall left for a door.", MessageType.None);
+        if (r.searchBudgetReached)
+            EditorGUILayout.HelpBox("At least one search stopped at Max Search Expansions; raise it (0 = automatic).", MessageType.Warning);
+        if (r.corridorPrefabMissing)
+            EditorGUILayout.HelpBox("Corridor prefab missing: no corridor was built.", MessageType.Error);
+        if (r.portalPrefabMissing)
+            EditorGUILayout.HelpBox("Portal prefab missing (or without TeleportPlayer): no portal was created.", MessageType.Error);
+    }
+
+    public static string StatusLabel(RoomConnectionStatus status)
+    {
+        switch (status)
+        {
+            case RoomConnectionStatus.MissingGrid: return "No grid";
+            case RoomConnectionStatus.NotEnoughRooms: return "Fewer than 2 rooms";
+            case RoomConnectionStatus.Connected: return "Connected (corridors)";
+            case RoomConnectionStatus.ConnectedWithPortals: return "Connected with portals";
+            case RoomConnectionStatus.Disconnected: return "Disconnected";
+            default: return "Not run";
+        }
     }
 }
 #endif

@@ -52,8 +52,9 @@ public class Nodo
 
     public void CalculateConections()
     {
-        
-    
+        if (!connectionUpResult.IsCreated)
+            return; // already calculated (the result buffers are released afterwards)
+
         CalculateConnectionsJob job = new CalculateConnectionsJob(position, is3d, connectionUpResult, connectionDownResult, connectionLeftResult, connectionRightResult,
             neighbourUpResult, neighbourDownResult, neighbourLeftResult, neighbourRightResult,
             _verticalSizeGrid, _horizontalSizeGrid
@@ -63,24 +64,15 @@ public class Nodo
         OnCompleteJob(handle);
     }
 
+    /// <summary>
+    /// Completes the job and wires the neighbours on the calling thread. This used to run in Task.Run, so
+    /// neighbours could still be missing (or be added concurrently) while rooms were already being placed,
+    /// which made placement and corridor rendering non-deterministic.
+    /// </summary>
     public void OnCompleteJob(JobHandle handle)
-    {        
+    {
         handle.Complete();
-
-        var tcs = new TaskCompletionSource<object>();
-
-        // Ejecuta la rutina en un hilo de trabajo separado
-        Task.Run(() =>
         {
-            // Espera hasta que se complete el trabajo
-            while (!handle.IsCompleted)
-            {
-                // Espera 1 milisegundo para evitar un bloqueo innecesario del subproceso
-                Thread.Sleep(1);
-                Debug.Log("espero");
-            }
-
-            // Realiza las operaciones necesarias con los resultados del trabajo
             _conectionUP = connectionUpResult[0];
             if (_conectionUP)
             {
@@ -118,13 +110,7 @@ public class Nodo
             neighbourDownResult.Dispose();
             neighbourLeftResult.Dispose();
             neighbourRightResult.Dispose();
-
-            // Indica que la tarea se completó con éxito
-            tcs.SetResult(null);
-        });
-
-        // Devuelve la tarea personalizada
-        //return tcs.Task;
+        }
     }
     IEnumerator  OnCompleteJobIenumarator( JobHandle handle)
     {

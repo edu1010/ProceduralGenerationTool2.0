@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using TilesConPathFinding.Astar;
 using UnityEngine;
 [ExecuteAlways]
 public class RoomGenerator : MonoBehaviour
@@ -73,7 +74,7 @@ public class RoomGenerator : MonoBehaviour
         {
             Nodo left = _gridGenerator.GetNode(new Vector2Int(startPos.x, z));
             Nodo right = _gridGenerator.GetNode(new Vector2Int(width+startPos.x - 1, z));
-            if (left == null || right == null) return false;
+            if (left == null || right == null) { DestroyImmediate(parent); return false; }
             if (left.isEmpty && right.isEmpty)
             {
                 paredes.Add(left);
@@ -88,6 +89,13 @@ public class RoomGenerator : MonoBehaviour
         foreach (var pared in paredes)//Compruebo que hay uno de distancia respecto al borde, para dejar espacio a los caminos
         {
             if (pared._conectionUP == false || pared._conectionDown == false || pared._conectionLeft == false || pared._conectionRight == false)
+            {
+                DestroyImmediate(parent);
+                return false;
+            }
+            // A wall touching an existing corridor would be re-typed as a corridor piece when it collapses and
+            // break that corridor's rendering, so rooms keep at least one cell away from corridors.
+            if (TouchesCorridor(pared))
             {
                 DestroyImmediate(parent);
                 return false;
@@ -119,6 +127,12 @@ public class RoomGenerator : MonoBehaviour
         }
         return true;
         
+    }
+
+    private static bool TouchesCorridor(Nodo n)
+    {
+        return RoomCorridorRouter.IsCorridorNode(n.nodoUP) || RoomCorridorRouter.IsCorridorNode(n.nodoDown) ||
+               RoomCorridorRouter.IsCorridorNode(n.nodoLeft) || RoomCorridorRouter.IsCorridorNode(n.nodoRight);
     }
 
     public void GenerateSelectedRoom(GridGenerator gridGenerator,int width,int height)
