@@ -32,6 +32,14 @@ The generator builds a welded icosphere and applies seeded radial displacement o
 
 Turn on **Allow Portal Fallback** if you want to link the remaining groups with paired portals after corridor routing finishes.
 
+## Manual room editor
+
+Open **Tools > Procedural Generation > Manual Room Editor** and choose **Create Workspace**. In **Rooms**, add a room or select an existing one to change its footprint, position, and doors. **Connect Doors** lays an L-shaped corridor between two selected doors. For custom routes, use **Paint Cells In Scene** in the corridor's Inspector.
+
+In **Palette**, inspect the floor, wall, corner, door, and corridor prefabs. Choose **Save Copy As…** to make a workspace-specific palette. Changes made to prefab slots in the panel update the managed pieces that use them. Select an individual piece in the scene to apply a swap to that cell. **Refresh All** applies edits made to the palette elsewhere in Unity.
+
+Use **Legacy > Convert All** to make editable copies of rooms and corridors built by the original generator. The conversion retains the original scene objects. The new layout and its prefab assignments are saved with the scene.
+
 ## Rules and examples
 
 The **Open Example Scene** button is available for each existing method. **Open Legacy Level Editor** opens the original multi-level workflow and exposes the new rule settings for those methods.

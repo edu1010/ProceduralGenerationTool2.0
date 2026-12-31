@@ -10,6 +10,7 @@ namespace ProceduralGenerationTool.EditorTools
     {
         private const string MenuRoot = "Tools/Procedural Generation/";
         private const string LegacyEditorMenu = "Tool/Procedural level creator";
+        private const string ManualRoomEditorMenu = MenuRoot + "Manual Room Editor";
         private const string MethodPrefKey = "ProceduralGenerationTool.Window.Method";
 
         private enum Method
@@ -506,6 +507,13 @@ namespace ProceduralGenerationTool.EditorTools
         private void DrawExample(Example example)
         {
             EditorGUILayout.LabelField(example.description, EditorStyles.wordWrappedLabel);
+
+            if (method == Method.ConnectedRooms && GUILayout.Button("Open Manual Room Editor", GUILayout.Height(26)))
+            {
+                if (!EditorApplication.ExecuteMenuItem(ManualRoomEditorMenu))
+                    ShowNotification(new GUIContent("The Manual Room Editor is unavailable."));
+                GUIUtility.ExitGUI();
+            }
 
             Section("How to use");
             for (int i = 0; i < example.steps.Length; i++)

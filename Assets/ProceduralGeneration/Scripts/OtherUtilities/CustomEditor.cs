@@ -97,6 +97,8 @@ public class CustomEditor : EditorWindow
         typeOfEditor = (TypeOfEditor)EditorGUILayout.EnumPopup(name, typeOfEditor);
         if (typeOfCreation==TypeOfCreation.RoomsConnetedWithAStar)
         {
+            if (typeOfEditor == TypeOfEditor.MANUAL_EDITOR && GUILayout.Button("Open Manual Room Editor"))
+                EditorApplication.ExecuteMenuItem("Tools/Procedural Generation/Manual Room Editor");
             
             horizontalSizeOfTheGrid = (int)EditorGUILayout.IntField("Horizontal size of the grid:", horizontalSizeOfTheGrid);
             verticalSizeeOfTheGrid = (int)EditorGUILayout.IntField("Vertical size of the grid:", verticalSizeeOfTheGrid);
