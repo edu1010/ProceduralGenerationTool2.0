@@ -6,7 +6,7 @@ using System.Text;
 using TilesConPathFinding.Astar;
 using Unity.AI.Navigation;
 using UnityEngine;
-using UnityEngine.AI;
+using UnityEngine.SceneManagement;
 using Random = UnityEngine.Random;
 
 /// <summary>What to do when a room cannot be placed after all its attempts.</summary>
@@ -85,7 +85,8 @@ public class RoomPlacementSettings
              "portal pairs (needs the Portal prefab). Off = leave them disconnected and report it.")]
     public bool allowPortalFallback = false;
 
-    [Tooltip("Build a NavMesh after generating and connecting rooms.")]
+    [Tooltip("Bake a NavMesh for the generated Level root (only its rooms and corridors) after every room connection, " +
+             "including the manual 'Connect rooms' button. Off = no NavMesh (an existing one on the root is cleared).")]
     public bool buildNavMesh = true;
 
     [Header("Seed")]
@@ -146,6 +147,11 @@ public struct RoomPlacementReport
     public bool portalPrefabMissing;
     /// <summary>Rooms outside the largest group: "#index (x,z)" per room, groups separated by " | ".</summary>
     public string disconnectedRooms;
+
+    // Navigation (reset by every ConnectRoom call).
+    public GeneratedNavigationStatus navigationStatus;
+    /// <summary>Bake summary or failure reason.</summary>
+    public string navigationMessage;
 }
 
 [RequireComponent(typeof(AStarCreatePath))]
@@ -172,6 +178,8 @@ public class RandomRoomPlacementManager : MonoBehaviour
     [SerializeField] private TeleportPlayer _portal;
 
     [SerializeField] private RoomPlacementSettings placementSettings = new RoomPlacementSettings();
+    [Tooltip("NavMesh rules copied to the generated Level root before every bake (used when Build Nav Mesh is on).")]
+    [SerializeField] private GeneratedLevelNavigationSettings navigationSettings = new GeneratedLevelNavigationSettings();
     [SerializeField, HideInInspector] private RoomPlacementReport lastReport;
 
     /// <summary>Placement / connection rules.</summary>
@@ -185,11 +193,28 @@ public class RandomRoomPlacementManager : MonoBehaviour
         set => placementSettings = value ?? new RoomPlacementSettings();
     }
 
+    /// <summary>NavMesh rules applied to the generated Level root.</summary>
+    public GeneratedLevelNavigationSettings NavigationSettings
+    {
+        get
+        {
+            if (navigationSettings == null) navigationSettings = new GeneratedLevelNavigationSettings();
+            return navigationSettings;
+        }
+        set => navigationSettings = value ?? new GeneratedLevelNavigationSettings();
+    }
+
     public RoomPlacementReport LastReport => lastReport;
     public bool HasGridGenerator => gridGenerator != null && gridGenerator.Grid != null;
 
+    /// <summary>Root that holds the generated rooms and corridors (null before the first connection).</summary>
+    public GameObject LevelRoot => LevelPrefab;
+    /// <summary>NavMesh component of <see cref="LevelRoot"/>, if it was baked at least once.</summary>
+    public GeneratedLevelNavigation LevelNavigation => LevelPrefab != null ? LevelPrefab.GetComponent<GeneratedLevelNavigation>() : null;
+
     List<IndependentRoom> roomsToConnect;
-    GameObject LevelPrefab;
+    // Serialized so a manual 'Connect rooms' after a domain reload keeps using (and re-baking) the same root.
+    [SerializeField, HideInInspector] GameObject LevelPrefab;
     public void Init(int MaxHeight,
                      int maxWidth ,
                      GridGenerator gridGenerator,
@@ -234,6 +259,7 @@ public class RandomRoomPlacementManager : MonoBehaviour
     private void OnValidate()
     {
         PlacementSettings.Sanitize();
+        NavigationSettings.Sanitize();
     }
 
     private void Start(){}
@@ -259,23 +285,26 @@ public class RandomRoomPlacementManager : MonoBehaviour
         try
         {
             PlaceRooms(numberOfRooms, true);
-            ConnectRoom(true);
+            ConnectRoom(true); // also bakes the NavMesh of the new Level root
         }
         finally
         {
             if (settings.useFixedSeed)
                 Random.state = previousState;
         }
-        if (settings.buildNavMesh)
-            GenerateNavmeshForRooms();
     }
 
 
     private void CreateNecesaryRooms(int numberofRooms)
     {
+        int before = _independentRooms.Count;
         PlaceRooms(numberofRooms, false);
-        if (PlacementSettings.buildNavMesh)
-            GenerateNavmeshForRooms();
+        if (LevelPrefab == null)
+            return; // nothing connected yet: the NavMesh is baked by the next ConnectRoom
+        for (int i = before; i < _independentRooms.Count; i++)
+            if (_independentRooms[i] != null)
+                _independentRooms[i].transform.SetParent(LevelPrefab.transform, true);
+        BakeNavigationIfEnabled();
     }
 
     /// <summary>
@@ -398,11 +427,102 @@ public class RandomRoomPlacementManager : MonoBehaviour
         return true;
     }
 
+    /// <summary>Bakes (replaces) the NavMesh of <see cref="LevelRoot"/> only. Kept for existing callers.</summary>
     public void GenerateNavmeshForRooms()
     {
-        var gb = new GameObject();
-        var nav = gb.AddComponent<NavMeshSurface>();
-        nav.BuildNavMesh();
+        TryBakeLevelNavigation(out _);
+    }
+
+    /// <summary>
+    /// Bakes the NavMesh of the generated Level root (its rooms and corridors only) with <see cref="NavigationSettings"/>,
+    /// regardless of <see cref="RoomPlacementSettings.buildNavMesh"/>. The result is in <see cref="LastReport"/>.
+    /// </summary>
+    public bool TryBakeLevelNavigation(out string error)
+    {
+        if (LevelPrefab == null)
+        {
+            error = "[RandomRoomPlacementManager] No generated Level root yet: create or connect rooms first.";
+            lastReport.navigationStatus = GeneratedNavigationStatus.Failed;
+            lastReport.navigationMessage = error;
+            Debug.LogWarning(error, this);
+            return false;
+        }
+
+        GeneratedLevelNavigation nav = GeneratedLevelNavigation.GetOrAdd(LevelPrefab, NavigationSettings);
+        bool ok = nav.TryBake(out error);
+        string message = nav.LastMessage;
+        if (ok && lastReport.connectionStatus == RoomConnectionStatus.ConnectedWithPortals)
+            message += " Some rooms are linked by portals only: agents cannot walk between those groups.";
+        else if (ok && lastReport.connectionStatus == RoomConnectionStatus.Disconnected)
+            message += " Some rooms are disconnected: their NavMesh islands are not reachable from the largest group.";
+        lastReport.navigationStatus = nav.LastStatus;
+        lastReport.navigationMessage = message;
+        return ok;
+    }
+
+    /// <summary>Removes the NavMesh of <see cref="LevelRoot"/> (other levels are untouched).</summary>
+    public void ClearLevelNavigation()
+    {
+        GeneratedLevelNavigation nav = LevelNavigation;
+        if (nav != null)
+            nav.Clear();
+        lastReport.navigationStatus = GeneratedNavigationStatus.Cleared;
+        lastReport.navigationMessage = "NavMesh cleared.";
+    }
+
+    private void BakeNavigationIfEnabled()
+    {
+        if (PlacementSettings.buildNavMesh)
+        {
+            TryBakeLevelNavigation(out _);
+            return;
+        }
+        // The geometry changed, so an older NavMesh on this root would be stale.
+        GeneratedLevelNavigation nav = LevelNavigation;
+        if (nav != null && nav.HasNavMesh)
+            nav.Clear();
+        const string disabled = "NavMesh baking is disabled (Build Nav Mesh).";
+        if (nav != null) nav.SetStatus(GeneratedNavigationStatus.Disabled, disabled);
+        lastReport.navigationStatus = GeneratedNavigationStatus.Disabled;
+        lastReport.navigationMessage = disabled;
+    }
+
+    /// <summary>Creates a new Level root (in this manager's scene) and retires the previous one.</summary>
+    private void CreateLevelRoot()
+    {
+        GameObject previous = LevelPrefab;
+        LevelPrefab = new GameObject("Level");
+        Scene ownScene = gameObject.scene;
+        if (ownScene.IsValid() && ownScene.isLoaded && ownScene != LevelPrefab.scene && ownScene.name != "DontDestroyOnLoad")
+            SceneManager.MoveGameObjectToScene(LevelPrefab, ownScene);
+        retiredLevelRoot = previous;
+    }
+
+    [NonSerialized] private GameObject retiredLevelRoot;
+
+    /// <summary>
+    /// Rooms and corridors have all been moved to the new Level root; drop the previous root's NavMesh and the root
+    /// itself when it is left empty, so repeated generations never stack NavMeshes.
+    /// </summary>
+    private void RetirePreviousLevelRoot()
+    {
+        GameObject previous = retiredLevelRoot;
+        retiredLevelRoot = null;
+        if (previous == null || previous == LevelPrefab)
+            return;
+        GeneratedLevelNavigation nav = previous.GetComponent<GeneratedLevelNavigation>();
+        if (nav != null)
+            nav.Clear();
+        if (previous.transform.childCount != 0)
+            return;
+        foreach (Component c in previous.GetComponents<Component>())
+        {
+            if (c == null || c is Transform || c is GeneratedLevelNavigation || c is NavMeshSurface)
+                continue;
+            return; // something else lives on it: keep it
+        }
+        if (Application.isPlaying) Destroy(previous);
+        else DestroyImmediate(previous);
     }
 
     private struct RoomPair
@@ -417,18 +537,28 @@ public class RandomRoomPlacementManager : MonoBehaviour
     /// of both rooms; failed pairs fall through to the next nearest pair. Only when every viable corridor was tried,
     /// and only with <see cref="RoomPlacementSettings.allowPortalFallback"/>, are the remaining groups linked by
     /// portals. The result is in <see cref="LastReport"/>.
+    /// Afterwards, with <see cref="RoomPlacementSettings.buildNavMesh"/>, the NavMesh of the Level root is (re)baked.
     /// </summary>
     public void ConnectRoom(bool internalCall=false)
+    {
+        bool connected = ConnectRoomsCore(internalCall);
+        RetirePreviousLevelRoot();
+        if (connected)
+            BakeNavigationIfEnabled();
+    }
+
+    /// <summary>Returns false when nothing could be processed (no grid).</summary>
+    private bool ConnectRoomsCore(bool internalCall)
     {
         ResetConnectionReport();
         if (!HasGridGenerator)
         {
             lastReport.connectionStatus = RoomConnectionStatus.MissingGrid;
             Debug.LogError("[RandomRoomPlacementManager] No GridGenerator assigned. Call Init(...) first.", this);
-            return;
+            return false;
         }
         if (internalCall || LevelPrefab == null)
-            LevelPrefab = new GameObject("Level");
+            CreateLevelRoot();
 
         RoomPlacementSettings settings = PlacementSettings;
         settings.Sanitize();
@@ -446,6 +576,10 @@ public class RandomRoomPlacementManager : MonoBehaviour
             room.TryGetGridBounds(out bounds[i]);
             room.corridorConectedToThisRoom.RemoveAll(c => c == null);
             room.transform.parent = LevelPrefab.transform;
+            // Corridors built by an earlier run belong to the same level geometry (and its NavMesh).
+            foreach (CorridorData corridor in room.corridorConectedToThisRoom)
+                if (corridor.transform.parent != LevelPrefab.transform)
+                    corridor.transform.SetParent(LevelPrefab.transform, true);
         }
 
         if (count < 2)
@@ -454,7 +588,7 @@ public class RandomRoomPlacementManager : MonoBehaviour
             lastReport.disconnectedComponents = count;
             lastReport.componentsWithPortals = count;
             lastReport.largestComponentRooms = count;
-            return;
+            return true;
         }
 
         RoomUnionFind physical = new RoomUnionFind(count);
@@ -478,6 +612,7 @@ public class RandomRoomPlacementManager : MonoBehaviour
             CreatePortalFallback(withPortals, pairs);
 
         FinishReport(router, physical, withPortals, bounds);
+        return true;
     }
 
     private void ResetConnectionReport()
@@ -498,6 +633,8 @@ public class RandomRoomPlacementManager : MonoBehaviour
         lastReport.corridorPrefabMissing = false;
         lastReport.portalPrefabMissing = false;
         lastReport.disconnectedRooms = string.Empty;
+        lastReport.navigationStatus = GeneratedNavigationStatus.NotBaked;
+        lastReport.navigationMessage = string.Empty;
     }
 
     private int AddExistingCorridors(RoomUnionFind physical, Dictionary<IndependentRoom, int> index)

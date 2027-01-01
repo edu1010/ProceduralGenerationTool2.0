@@ -36,7 +36,55 @@ public class RandomCreationOfRoomsEditor : Editor
             }
         }
 
+        DrawNavigation(randomCreation);
         DrawReport(randomCreation.LastReport, randomCreation.PlacementSettings);
+    }
+
+    static void DrawNavigation(RandomRoomPlacementManager m)
+    {
+        EditorGUILayout.Space();
+        EditorGUILayout.LabelField("NavMesh", EditorStyles.boldLabel);
+        GameObject root = m.LevelRoot;
+        if (!m.PlacementSettings.buildNavMesh)
+            EditorGUILayout.HelpBox("Build Nav Mesh is off: connecting rooms does not bake. 'Bake NavMesh' below still works.", MessageType.None);
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            using (new EditorGUI.DisabledScope(root == null))
+            {
+                if (GUILayout.Button(new GUIContent("Bake NavMesh", "Bake only the generated Level root (rooms and corridors).")))
+                {
+                    m.TryBakeLevelNavigation(out _);
+                    EditorUtility.SetDirty(m);
+                }
+            }
+            GeneratedLevelNavigation nav = m.LevelNavigation;
+            using (new EditorGUI.DisabledScope(nav == null || !nav.HasNavMesh))
+            {
+                if (GUILayout.Button("Clear NavMesh"))
+                {
+                    m.ClearLevelNavigation();
+                    EditorUtility.SetDirty(m);
+                }
+            }
+        }
+        if (root == null)
+            EditorGUILayout.HelpBox("No generated Level root yet.", MessageType.None);
+
+        var legacy = GeneratedLevelNavigation.FindLegacyGlobalSurfaces(m.gameObject.scene);
+        if (legacy.Count > 0)
+        {
+            EditorGUILayout.HelpBox($"{legacy.Count} legacy 'New Game Object' NavMeshSurface(s) from the old generator bake the whole scene " +
+                                    "and overlap the per-level NavMesh.", MessageType.Warning);
+            if (GUILayout.Button("Remove legacy global NavMesh objects"))
+            {
+                foreach (var surface in legacy)
+                {
+                    if (surface == null) continue;
+                    surface.RemoveData();
+                    Undo.DestroyObjectImmediate(surface.gameObject);
+                }
+            }
+        }
     }
 
     static void DrawValidation(RandomRoomPlacementManager m)
@@ -113,6 +161,7 @@ public class RandomCreationOfRoomsEditor : Editor
             EditorGUILayout.HelpBox("Corridor prefab missing: no corridor was built.", MessageType.Error);
         if (r.portalPrefabMissing)
             EditorGUILayout.HelpBox("Portal prefab missing (or without TeleportPlayer): no portal was created.", MessageType.Error);
+        GeneratedLevelNavigationEditor.DrawStatus(r.navigationStatus, r.navigationMessage);
     }
 
     public static string StatusLabel(RoomConnectionStatus status)
