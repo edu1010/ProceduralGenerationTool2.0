@@ -432,6 +432,7 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             Undo.FlushUndoRecordObjects();
             EditorUtility.SetDirty(element);
             PrefabUtility.RecordPrefabInstancePropertyModifications(element);
+            if (element is ManualRoom updatedRoom) ManualRoomTriggerBuilder.RefreshGates(updatedRoom);
 
             if (selectionWasPiece && selected == null) Selection.activeGameObject = element.gameObject;
 

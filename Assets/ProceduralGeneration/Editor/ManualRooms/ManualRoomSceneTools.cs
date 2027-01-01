@@ -15,6 +15,8 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
         PlaceRoom = 2,
         /// <summary>Click a door / wall cell on one room, then on another, to create a routed corridor.</summary>
         ConnectDoors = 3,
+        PlaceTrigger = 4,
+        LinkTrigger = 5,
     }
 
     /// <summary>
@@ -23,7 +25,7 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
     /// Esc cancels the current step, then leaves the tool. Picking one of Unity's own tools also leaves it.
     /// </summary>
     [InitializeOnLoad]
-    internal static class ManualRoomSceneTools
+    internal static partial class ManualRoomSceneTools
     {
         private const string ToolKey = "ProceduralGeneration.ManualRooms.SceneTool";
         private const string SizeXKey = "ProceduralGeneration.ManualRooms.PlaceSizeX";
@@ -96,7 +98,7 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
         public static ManualSceneTool Active => active;
 
         /// <summary>While placing or connecting, room / corridor inspectors hide their own handles so clicks reach the tool.</summary>
-        public static bool SuppressElementHandles => active == ManualSceneTool.PlaceRoom || active == ManualSceneTool.ConnectDoors;
+        public static bool SuppressElementHandles => active != ManualSceneTool.None && active != ManualSceneTool.Select;
 
         public static string Feedback => feedback;
         public static MessageType FeedbackType => feedbackType;
@@ -182,8 +184,12 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
                     return $"Click a grid cell to place a {s.x}x{s.y} room. Red ghost = overlap (Shift+click places anyway). Alt / right / middle mouse still navigate. Ctrl+Z undoes. Esc exits.";
                 case ManualSceneTool.ConnectDoors:
                     return "Click a door or wall cell of one room, then of another. Wall cells become doors only when the corridor is created. Esc clears the first door, then exits.";
+                case ManualSceneTool.PlaceTrigger:
+                    return "Choose an action and click a cell to place a trigger. Esc exits.";
+                case ManualSceneTool.LinkTrigger:
+                    return TriggerLinkHint();
                 default:
-                    return "Pick a Scene tool to place, select or connect rooms by clicking in the Scene view.";
+                    return "Pick a Scene tool to edit rooms, corridors or triggers.";
             }
         }
 
@@ -194,7 +200,8 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             {
                 ToolToggle(ManualSceneTool.Select, "Select", "Select and edit rooms and corridors by clicking them in the Scene view.", EditorStyles.miniButtonLeft, height);
                 ToolToggle(ManualSceneTool.PlaceRoom, "Place Room", "Click in the Scene view to place rooms on the grid.", EditorStyles.miniButtonMid, height);
-                ToolToggle(ManualSceneTool.ConnectDoors, "Connect Doors", "Click two doors / wall cells in the Scene view to connect them with a corridor.", EditorStyles.miniButtonRight, height);
+                ToolToggle(ManualSceneTool.ConnectDoors, "Connect Doors", "Click two doors / wall cells in the Scene view to connect them with a corridor.", EditorStyles.miniButtonMid, height);
+                ToolToggle(ManualSceneTool.PlaceTrigger, "Trigger", "Place a room trigger by clicking in the Scene view.", EditorStyles.miniButtonRight, height);
                 using (new EditorGUI.DisabledScope(active == ManualSceneTool.None))
                     if (GUILayout.Button(new GUIContent("Off", "Leave the manual room Scene tools (Esc in the Scene view)."), EditorStyles.miniButton, GUILayout.Width(36), GUILayout.Height(height)))
                     {
@@ -230,7 +237,7 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             bool changed = tool != active;
             ResetInteraction();
             active = tool;
-            SessionState.SetInt(ToolKey, (int)tool);
+            SessionState.SetInt(ToolKey, tool == ManualSceneTool.LinkTrigger ? 0 : (int)tool);
             if (!Tools.viewToolActive) baselineTool = Tools.current;
             ApplyToolHiding();
             if (announce || changed) SetFeedback(Hint(tool), MessageType.Info);
@@ -266,6 +273,7 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             pressControl = 0;
             hasPendingDoor = false;
             previewCached = false;
+            linkingTrigger = null;
         }
 
         private static void SetFeedback(string message, MessageType type)
@@ -298,6 +306,7 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
 
         private static void OnLayoutChanged()
         {
+            cachedTriggerWorkspace = null;
             previewCached = false;
             if (hasPendingDoor && (pendingDoor.room == null || !pendingDoor.IsValid)) hasPendingDoor = false;
         }
@@ -325,6 +334,10 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             }
 
             var ws = Workspace;
+            if (active == ManualSceneTool.LinkTrigger && (linkingTrigger == null || linkingTrigger.Settings.action == RoomTriggerAction.CustomUnityEvent))
+                Deactivate("Select a room trigger to link its targets.");
+            if (ws != null && !EditorApplication.isPlayingOrWillChangePlaymode && !panelRect.Contains(e.mousePosition))
+                DrawTriggerControls(ws, e);
             if (active != ManualSceneTool.None)
             {
                 if (ws != null) HandleTool(view, ws, toolId, e);
@@ -357,7 +370,7 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
                 case EventType.MouseDown:
                     // Only plain left clicks that no handle / panel wants. Alt = orbit, right / middle = navigation.
                     if (e.button != 0 || e.alt || Tools.viewToolActive) break;
-                    if (panelRect.Contains(e.mousePosition) || HandleUtility.nearestControl != id || !hasCell) break;
+                    if (panelRect.Contains(e.mousePosition) || HandleUtility.nearestControl != id || (!hasCell && active != ManualSceneTool.LinkTrigger)) break;
                     GUIUtility.hotControl = id;
                     pressControl = id;
                     pressPosition = e.mousePosition;
@@ -378,7 +391,7 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
                     pressControl = 0;
                     e.Use();
                     if (!wasPressed) break;
-                    if (e.button == 0 && (e.mousePosition - pressPosition).sqrMagnitude <= ClickSlop * ClickSlop)
+                    if (e.button == 0 && !e.alt && (e.mousePosition - pressPosition).sqrMagnitude <= ClickSlop * ClickSlop)
                         Commit(ws, pressCell, e);
                     else
                         SetFeedback("Ignored: the mouse moved while pressed. Click without dragging.", MessageType.None);
@@ -425,6 +438,8 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
                 case ManualSceneTool.Select: CommitSelect(ws, cell, e); break;
                 case ManualSceneTool.PlaceRoom: CommitPlace(ws, cell, e.shift); break;
                 case ManualSceneTool.ConnectDoors: CommitConnect(ws, cell); break;
+                case ManualSceneTool.PlaceTrigger: CommitPlaceTrigger(ws, cell); break;
+                case ManualSceneTool.LinkTrigger: CommitLinkTrigger(ws, e.mousePosition); break;
             }
         }
 
@@ -581,6 +596,8 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
                     case ManualSceneTool.Select: DrawSelectPreview(ws, hasCell, cell); break;
                     case ManualSceneTool.PlaceRoom: DrawPlacePreview(ws, hasCell, cell, e.shift); break;
                     case ManualSceneTool.ConnectDoors: DrawConnectPreview(ws, hasCell, cell); break;
+                    case ManualSceneTool.PlaceTrigger: DrawTriggerPlacement(ws, hasCell, cell); break;
+                    case ManualSceneTool.LinkTrigger: DrawDoorLinkPreview(ws, hasCell, cell); break;
                 }
             }
         }
@@ -756,10 +773,11 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
 
             using (new GUILayout.HorizontalScope())
             {
-                GUILayout.Label("Manual Rooms", panelBold, GUILayout.Width(100));
+                GUILayout.Label("Manual Rooms", panelBold, GUILayout.Width(86));
                 ToolToggle(ManualSceneTool.Select, "Select", "Select and edit rooms and corridors.", EditorStyles.miniButtonLeft, 18f);
                 ToolToggle(ManualSceneTool.PlaceRoom, "Place Room", "Click grid cells to place rooms.", EditorStyles.miniButtonMid, 18f);
-                ToolToggle(ManualSceneTool.ConnectDoors, "Connect", "Click two doors / wall cells to connect them.", EditorStyles.miniButtonRight, 18f);
+                ToolToggle(ManualSceneTool.ConnectDoors, "Connect", "Click two doors / wall cells to connect them.", EditorStyles.miniButtonMid, 18f);
+                ToolToggle(ManualSceneTool.PlaceTrigger, "Trigger", "Place a trigger by clicking a workspace cell.", EditorStyles.miniButtonRight, 18f);
                 GUILayout.FlexibleSpace();
                 using (new EditorGUI.DisabledScope(active == ManualSceneTool.None))
                     if (GUILayout.Button(new GUIContent("Off", "Leave the tool (Esc)."), EditorStyles.miniButton, GUILayout.Width(34)))
@@ -773,6 +791,8 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             else if (active == ManualSceneTool.PlaceRoom) DrawPlaceOptions();
             else if (active == ManualSceneTool.ConnectDoors) DrawConnectOptions();
             else if (active == ManualSceneTool.Select) DrawSelectOptions(ws);
+            else if (active == ManualSceneTool.PlaceTrigger) DrawTriggerAction();
+            else if (active == ManualSceneTool.LinkTrigger) DrawTriggerLinkOptions();
 
             var previous = feedbackStyle.normal.textColor;
             if (!string.IsNullOrEmpty(feedback))

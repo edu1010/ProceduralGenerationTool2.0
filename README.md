@@ -50,6 +50,8 @@ Open **Tools > Procedural Generation > Manual Room Editor** and choose **Create 
 
 Press **Esc** to cancel the current selection or leave the active tool. Use **Gameplay** to bake navigation or populate the workspace.
 
+In **Gameplay > Room Triggers**, choose an action and click **Place in Scene**, then click a grid cell. For **Open Doors** or **Activate Objects**, click the targets in the Scene view and choose **Done**. A manual doorway uses its own interactive panel when available, or gets a blocking gate that follows the doorway when you edit the room. Inactive objects in the workspace have yellow pick markers. Select a trigger and choose **Pick Targets in Scene** to add more targets, or edit the lists and **On Triggered** callbacks in Gameplay or the Inspector.
+
 In **Palette**, inspect the floor, wall, corner, door, and corridor prefabs. Choose **Save Copy As…** to make a workspace-specific palette. Changes made to prefab slots in the panel update the managed pieces that use them. Select an individual piece in the scene to apply a swap to that cell. **Refresh All** applies edits made to the palette elsewhere in Unity.
 
 Use **Legacy > Convert All** to make editable copies of rooms and corridors built by the original generator. The conversion retains the original scene objects. The new layout and its prefab assignments are saved with the scene.

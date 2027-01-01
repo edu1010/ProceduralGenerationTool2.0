@@ -96,6 +96,8 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
                 case 1: DrawPaletteTab(); break;
                 case 2: DrawLegacyTab(); break;
                 case 3:
+                    ManualRoomSceneTools.DrawGameplayTriggers(workspace);
+                    EditorGUILayout.Space(8);
                     GeneratedNavigationGUI.Draw(workspace.gameObject);
                     GeneratedPopulationGUI.Draw(workspace.gameObject);
                     break;

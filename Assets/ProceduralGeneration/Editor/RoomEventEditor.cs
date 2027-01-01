@@ -1,5 +1,7 @@
 using System;
 using ProceduralGenerationTool.EnemyExamples;
+using ProceduralGenerationTool.ManualRooms;
+using ProceduralGenerationTool.ManualRooms.EditorTools;
 using UnityEditor;
 using UnityEditor.Events;
 using UnityEditor.SceneManagement;
@@ -86,6 +88,12 @@ internal sealed class RoomTriggerInspector : UnityEditor.Editor
         serializedObject.ApplyModifiedProperties();
 
         var trigger = (RoomTrigger)target;
+        var workspace = trigger.GetComponentInParent<ManualRoomWorkspace>(true);
+        if (workspace != null && !EditorUtility.IsPersistent(workspace) && trigger.Settings.action != RoomTriggerAction.CustomUnityEvent)
+        {
+            using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
+                if (GUILayout.Button("Pick Targets in Scene")) ManualRoomSceneTools.BeginTriggerLink(trigger);
+        }
         using (new EditorGUI.DisabledScope(!Application.isPlaying))
         using (new EditorGUILayout.HorizontalScope())
         {
