@@ -37,24 +37,42 @@ public class CustomEditor : EditorWindow
     [SerializeField] private DungeonGenerationRules dungeonRules;
     private SerializedObject windowSettings;
 
-    [MenuItem("Tool/Procedural level creator")]
-    private static void OpenWindow()
+    /// <summary>Level Editor menu path (formerly "Tool/Procedural level creator").</summary>
+    public const string MenuPath = "Tools/Procedural Generation/Level Editor";
+    public const string WindowTitle = "Level Editor";
+
+    private static readonly GUIContent CreationTypeLabel = new GUIContent("Generation Type", "Automata, rooms connected with A*, or roguelite room prefabs.");
+    private static readonly GUIContent EditorModeLabel = new GUIContent("Editor Mode", "Auto level generates everything; manual editor places rooms with Scene view buttons.");
+
+    [MenuItem(MenuPath, priority = 3)]
+    public static void Open()
     {
         CustomEditor window = GetWindow<CustomEditor>();
-        window.titleContent = new GUIContent("Procedural level creator");
+        window.minSize = new Vector2(360, 320);
         window.Show();
+    }
+
+    /// <summary>Opens the Level Editor with a generation type preselected (used by the Procedural Generation window).</summary>
+    public static void Open(TypeOfCreation creation)
+    {
+        Open();
+        CustomEditor window = GetWindow<CustomEditor>();
+        window.typeOfCreation = creation;
+        window.Repaint();
     }
 
     private void OnEnable()
     {
+        // Also retitles windows restored from layouts saved under the old "Procedural level creator" name.
+        titleContent = new GUIContent(WindowTitle, EditorGUIUtility.FindTexture("UnityEditor.SceneHierarchyWindow"));
         infoMenu = Resources.Load<DataNeededByMenu>("infoMenu");
         windowSettings = new SerializedObject(this);
-        if(floor== null)
+        if(floor== null && infoMenu != null)
         {
             floor = infoMenu.FloorOfTheGrid;
         }
         CreateNewLevel();
-        
+
     }
 
     private void CreateNewLevel()
@@ -83,18 +101,21 @@ public class CustomEditor : EditorWindow
 
     private void OnGUI()
     {
+        if (infoMenu == null)
+            EditorGUILayout.HelpBox("Resources/infoMenu (DataNeededByMenu) was not found. Generation needs it.", MessageType.Warning);
+
         GUILayout.BeginHorizontal();
 
         GUILayout.Label("Level: ", GUILayout.Width(60));
         currentLevelIndex = EditorGUILayout.Popup(currentLevelIndex, GetLevelNames(), GUILayout.Width(120));
         GUILayout.EndHorizontal();
-        
+
 
         floor = (GameObject)EditorGUILayout.ObjectField("Floor of the grid", floor, typeof(GameObject), true);
         GUILayout.Space(10);
 
-        typeOfCreation = (TypeOfCreation)EditorGUILayout.EnumPopup(name, typeOfCreation);
-        typeOfEditor = (TypeOfEditor)EditorGUILayout.EnumPopup(name, typeOfEditor);
+        typeOfCreation = (TypeOfCreation)EditorGUILayout.EnumPopup(CreationTypeLabel, typeOfCreation);
+        typeOfEditor = (TypeOfEditor)EditorGUILayout.EnumPopup(EditorModeLabel, typeOfEditor);
         if (typeOfCreation==TypeOfCreation.RoomsConnetedWithAStar)
         {
             if (typeOfEditor == TypeOfEditor.MANUAL_EDITOR && GUILayout.Button("Open Manual Room Editor"))
