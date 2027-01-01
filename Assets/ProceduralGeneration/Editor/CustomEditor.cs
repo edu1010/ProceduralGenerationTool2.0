@@ -234,20 +234,13 @@ public class CustomEditor : EditorWindow
         EditorGUILayout.BeginHorizontal();
         if(typeOfCreation== TypeOfCreation.Automata)
         {
-            GUILayout.Label("Events in the map "+ roomListProperty.arraySize);
+            GUILayout.Label("Map Settings", EditorStyles.boldLabel);
             if (roomListProperty.arraySize < 1)
             {
                 roomListProperty.arraySize++;
                 level.serializedLevelData.ApplyModifiedProperties();
                 level.roomFoldouts = new bool[roomListProperty.arraySize];
                 level.eventFoldouts = new bool[roomListProperty.arraySize][];
-            }
-            if (GUILayout.Button("Add Room"))
-            {
-                //roomListProperty.arraySize++;
-                //level.serializedLevelData.ApplyModifiedProperties();
-                //level.roomFoldouts = new bool[roomListProperty.arraySize];
-                //level.eventFoldouts = new bool[roomListProperty.arraySize][];
             }
         }
         else
@@ -264,6 +257,10 @@ public class CustomEditor : EditorWindow
 
         }
         EditorGUILayout.EndHorizontal();
+        if (level.roomFoldouts.Length != roomListProperty.arraySize)
+            System.Array.Resize(ref level.roomFoldouts, roomListProperty.arraySize);
+        if (level.eventFoldouts.Length != roomListProperty.arraySize)
+            System.Array.Resize(ref level.eventFoldouts, roomListProperty.arraySize);
 
         GUILayout.Space(10);
 
@@ -293,21 +290,18 @@ public class CustomEditor : EditorWindow
 
                 GUILayout.Space(5);
 
-                SerializedProperty eventsListProperty = roomProperty.FindPropertyRelative("EventsInTheRoom");
-
-                GUILayout.Label("Events in the Room", EditorStyles.boldLabel);
-
-                EditorGUILayout.BeginHorizontal();
-                GUILayout.Label("Number of Events: " + eventsListProperty.arraySize, EditorStyles.boldLabel);
-
-                if (GUILayout.Button("Add Event"))
+                SerializedProperty eventsListProperty = roomProperty.FindPropertyRelative(nameof(RoomData.EventsInTheRoom));
+                using (new EditorGUILayout.HorizontalScope())
                 {
-                    eventsListProperty.arraySize++;
-                    level.serializedLevelData.ApplyModifiedProperties();
+                    EditorGUILayout.LabelField(typeOfCreation == TypeOfCreation.Automata ? "Map Prefabs and Triggers" : "Room Prefabs and Triggers", EditorStyles.boldLabel);
+                    if (EditorGUILayout.DropdownButton(new GUIContent("Add…"), FocusType.Keyboard, GUILayout.Width(72)))
+                    {
+                        int roomIndex = i;
+                        RoomEventEditorGUI.ShowAddMenu(GUILayoutUtility.GetLastRect(), entry => AddRoomEntry(level, roomIndex, entry));
+                    }
                 }
                 if (level.eventFoldouts[i] == null || level.eventFoldouts[i].Length != eventsListProperty.arraySize)
                     System.Array.Resize(ref level.eventFoldouts[i], eventsListProperty.arraySize);
-                EditorGUILayout.EndHorizontal();
 
                 for (int j = 0; j < eventsListProperty.arraySize; j++)
                 {
@@ -315,14 +309,13 @@ public class CustomEditor : EditorWindow
 
                     EditorGUILayout.BeginVertical(GUI.skin.box);
 
-                    level.eventFoldouts[i][j] = EditorGUILayout.Foldout(level.eventFoldouts[i][j], "Event " + (j + 1), true);
+                    level.eventFoldouts[i][j] = EditorGUILayout.Foldout(level.eventFoldouts[i][j], RoomEventEditorGUI.EntryLabel(eventProperty), true);
 
                     if (level.eventFoldouts[i][j])
                     {
-                        EditorGUILayout.PropertyField(eventProperty.FindPropertyRelative("ProbabilityOfConversionFloorInEvent"));
-                        EditorGUILayout.PropertyField(eventProperty.FindPropertyRelative("FloorEvent"));
+                        RoomEventEditorGUI.DrawEntry(eventProperty);
 
-                        if (GUILayout.Button("Remove Event"))
+                        if (GUILayout.Button("Remove Entry"))
                         {
                             eventToRemoveIndex = j;
                             roomOfEventToRemoveIndex = i;
@@ -349,10 +342,10 @@ public class CustomEditor : EditorWindow
             level.eventFoldouts = new bool[roomListProperty.arraySize][];
         }
 
-        if (eventToRemoveIndex != -1)
+        else if (eventToRemoveIndex != -1)
         {
             SerializedProperty roomProperty = roomListProperty.GetArrayElementAtIndex(roomOfEventToRemoveIndex);
-            SerializedProperty eventsListProperty = roomProperty.FindPropertyRelative("EventsInTheRoom");
+            SerializedProperty eventsListProperty = roomProperty.FindPropertyRelative(nameof(RoomData.EventsInTheRoom));
             eventsListProperty.DeleteArrayElementAtIndex(eventToRemoveIndex);
             level.serializedLevelData.ApplyModifiedProperties();
             level.eventFoldouts[roomOfEventToRemoveIndex] = new bool[eventsListProperty.arraySize];
@@ -362,6 +355,24 @@ public class CustomEditor : EditorWindow
         if (level.populationFoldout) LevelPopulationEditorGUI.DrawSceneActions(gd, currentLevelIndex);
         EditorGUILayout.Space(8);
         GenerateLevel();
+    }
+
+    private void AddRoomEntry(Level level, int roomIndex, EventData entry)
+    {
+        if (level.levelData == null || roomIndex >= level.levelData.numberOfRooms.Count) return;
+        var room = level.levelData.numberOfRooms[roomIndex];
+        if (room == null) return;
+
+        Undo.RecordObject(level.levelData, "Add room entry");
+        room.EventsInTheRoom ??= new List<EventData>();
+        room.EventsInTheRoom.Add(entry);
+        EditorUtility.SetDirty(level.levelData);
+        level.serializedLevelData.Update();
+        if (level.eventFoldouts.Length <= roomIndex)
+            System.Array.Resize(ref level.eventFoldouts, level.levelData.numberOfRooms.Count);
+        System.Array.Resize(ref level.eventFoldouts[roomIndex], room.EventsInTheRoom.Count);
+        level.eventFoldouts[roomIndex][room.EventsInTheRoom.Count - 1] = true;
+        Repaint();
     }
 
     private string[] GetLevelNames()

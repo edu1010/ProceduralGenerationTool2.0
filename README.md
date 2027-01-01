@@ -76,4 +76,14 @@ Connected rooms bake a NavMesh after corridor routing when **Build Nav Mesh** is
 
 Open **Tools > Procedural Generation > Enemy Examples** to create a playable sandbox for the 2D top-down pursuer, 2D platform patroller, or 3D shooter. Press **Play** to see the enemies and spawners act. The folder `Assets/ProceduralGeneration/Resources/EnemyExamples` contains the example prefabs. Assign a target or tag the scene's player `Player`. The 3D shooter can use a baked NavMesh for pursuit.
 
+## Room prefabs and triggers
+
+In **Level Editor**, expand a room or map, then choose **Room Prefabs and Triggers > Add…**. **Place Prefab** places a prefab on the generated floor using **Placement Chance**, including entries saved with older versions.
+
+- **Trigger – Open Doors** calls **Open** on the assigned **Room Event Door** components. Leave the door list empty to find these components under the generated room prefab. Assign each door component a separate blocking panel to hide when opened.
+- **Trigger – Activate Objects** enables the listed scene objects. They can start inactive.
+- **Trigger – Custom Unity Event** runs your **On Triggered** callbacks. The door and activation actions also support additional callbacks in this same field.
+
+By default the trigger runs once when a collider tagged `Player`, or a collider under a parent tagged `Player`, enters. Enable **Repeat On Enter** to run it on subsequent entries. For hand-built layouts, use **GameObject > Procedural Generation > Room Trigger (2D)** or **Room Trigger (3D)**. To see all three actions together, open **Tools > Procedural Generation > Room Events > Create Demo** and press **Play**.
+
 For the original tools and illustrations, see the [Spanish manual in the original repository](https://github.com/edu1010/ProceduralGenerationTool#readme).

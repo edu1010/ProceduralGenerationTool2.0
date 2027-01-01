@@ -133,9 +133,17 @@ public class RoomData
 [System.Serializable]
 public class EventData
 {
+    public RoomEntryKind kind;
     public float ProbabilityOfConversionFloorInEvent;
     public GameObject FloorEvent;
-    public RoomEventController roomEventController;
+    public RoomTriggerSettings trigger = new RoomTriggerSettings();
+    [HideInInspector] public RoomEventController roomEventController;
+}
+
+public enum RoomEntryKind
+{
+    PlacePrefab = 0,
+    Trigger = 1,
 }
 
 // =================================================================================================

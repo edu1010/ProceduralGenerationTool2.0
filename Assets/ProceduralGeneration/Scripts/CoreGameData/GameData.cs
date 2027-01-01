@@ -49,6 +49,7 @@ public class GameData : MonoBehaviour
     LevelPopulationResult _lastPopulation;
     LevelPopulationAnchorSet _pendingAnchors;
     List<IndependentRoom> _generatedRooms;
+    [SerializeField, HideInInspector] private List<RoomTrigger> _generatedTriggers = new List<RoomTrigger>();
 
     /// <summary>Raised after a level was populated (also when nothing was requested).</summary>
     public static event Action<GameData, LevelPopulationResult> LevelPopulated;
@@ -437,6 +438,12 @@ public class GameData : MonoBehaviour
         foreach (var gameEvent in room.EventsInTheRoom)
         {
             if (gameEvent == null) continue;
+            if (gameEvent.kind == RoomEntryKind.Trigger)
+            {
+                if (!endless || typeOfCreation != TypeOfCreation.Automata)
+                    CreateRoomTrigger(room, roomIndex, gameEvent.trigger);
+                continue;
+            }
             if (Random.Range(0f, 1f) <= gameEvent.ProbabilityOfConversionFloorInEvent)
             {
                 if (gameEvent.FloorEvent == null) continue;
@@ -445,7 +452,7 @@ public class GameData : MonoBehaviour
                     case TypeOfCreation.RoomsConnetedWithAStar:
                     {
                         if (gameEvent.roomEventController == null || gameEvent.roomEventController.independentRoom == null) { continue; }
-                        GameObject gb = SpawnLegacy(gameEvent.FloorEvent, RandomFloorTile(gameEvent.roomEventController.independentRoom), LevelPopulationCategory.Custom, roomIndex, "FloorEvent");
+                        GameObject gb = SpawnLegacy(gameEvent.FloorEvent, RandomFloorTile(gameEvent.roomEventController.independentRoom), LevelPopulationCategory.Custom, roomIndex, "Room prefab");
                         if (gb != null) gb.transform.localPosition = Vector3.zero;
                         break;
                     }
@@ -453,7 +460,7 @@ public class GameData : MonoBehaviour
                     {
                         Transform parent = RogueLiteRoom(roomIndex);
                         if (parent == null) break;
-                        GameObject gb2 = SpawnLegacy(gameEvent.FloorEvent, parent, LevelPopulationCategory.Custom, roomIndex, "FloorEvent");
+                        GameObject gb2 = SpawnLegacy(gameEvent.FloorEvent, parent, LevelPopulationCategory.Custom, roomIndex, "Room prefab");
                         Vector3 offset = LegacyScatter();
                         if (gb2 != null) gb2.transform.localPosition = offset;
                         break;
@@ -462,7 +469,7 @@ public class GameData : MonoBehaviour
                     {
                         if (endless) break; // original: no endless automata events
                         Transform cell = RandomAutomataCell();
-                        if (cell != null) SpawnLegacy(gameEvent.FloorEvent, cell, LevelPopulationCategory.Custom, 0, "FloorEvent");
+                        if (cell != null) SpawnLegacy(gameEvent.FloorEvent, cell, LevelPopulationCategory.Custom, 0, "Map prefab");
                         break;
                     }
                 }
@@ -470,9 +477,65 @@ public class GameData : MonoBehaviour
         }
     }
 
+    private void CreateRoomTrigger(RoomData roomData, int roomIndex, RoomTriggerSettings configuration)
+    {
+        Transform room = null;
+        Transform anchor;
+        bool use3D = typeOfCreation == TypeOfCreation.RoomsConnetedWithAStar;
+        switch (typeOfCreation)
+        {
+            case TypeOfCreation.RoomsConnetedWithAStar:
+                IndependentRoom connected = LegacyRoomFor(roomData, roomIndex);
+                room = connected != null ? connected.transform : null;
+                anchor = RandomFloorTile(connected);
+                break;
+            case TypeOfCreation.RogueLite:
+                room = RogueLiteRoom(roomIndex);
+                anchor = room;
+                break;
+            default:
+                anchor = RandomAutomataCell();
+                break;
+        }
+
+        if (anchor == null)
+        {
+            WarnLegacyOnce($"Room {roomIndex + 1} has no generated floor for its triggers.");
+            return;
+        }
+
+        var trigger = RoomTrigger.Create(room != null ? room : anchor, anchor.position, use3D);
+        trigger.Configure(configuration, room);
+        trigger.name = GetTriggerName(configuration);
+        _generatedTriggers.Add(trigger);
+    }
+
+    private static string GetTriggerName(RoomTriggerSettings configuration)
+    {
+        switch (configuration?.action)
+        {
+            case RoomTriggerAction.OpenDoors: return "Room Trigger - Open Doors";
+            case RoomTriggerAction.ActivateObjects: return "Room Trigger - Activate Objects";
+            default: return "Room Trigger - Unity Event";
+        }
+    }
+
+    private void ClearSceneTriggers()
+    {
+        var scene = SceneManager.GetActiveScene();
+        for (int i = _generatedTriggers.Count - 1; i >= 0; i--)
+        {
+            var trigger = _generatedTriggers[i];
+            if (trigger != null && trigger.gameObject.scene != scene) continue;
+            if (trigger != null) LevelPopulationRoot.DestroySafe(trigger.gameObject);
+            _generatedTriggers.RemoveAt(i);
+        }
+    }
+
     public void GenerateEvents()
     {
         _legacyWarnings.Clear();
+        ClearSceneTriggers();
         if (indexCurrentLevel < 0) indexCurrentLevel = 0;
         int levelToPopulate = indexCurrentLevel;
         int roomIndex = 0;
