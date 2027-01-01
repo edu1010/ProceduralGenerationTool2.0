@@ -163,6 +163,7 @@ public class GeneratedLevelNavigation : MonoBehaviour
             return Fail(GeneratedNavigationStatus.InvalidAgent,
                 $"Agent type id {s.agentTypeID} does not exist. Pick one from Window > AI > Navigation > Agents.", out error);
 
+        if (s.geometry != GeneratedNavigationGeometry.RenderMeshes) Physics.SyncTransforms();
         var scan = new ScanResult();
         Scan(transform, s, scan);
 
@@ -229,7 +230,7 @@ public class GeneratedLevelNavigation : MonoBehaviour
 
         if (s.verifyWalkableArea && CanQuery(nav))
         {
-            int probes = Probe(built, s, agent, sourceBounds, out int hits);
+            int probes = Probe(s, agent, sourceBounds, out int hits);
             if (probes > 0 && hits == 0)
             {
                 return Fail(GeneratedNavigationStatus.NoWalkableArea,
@@ -348,26 +349,20 @@ public class GeneratedLevelNavigation : MonoBehaviour
         return true;
     }
 
-    /// <summary>Samples the top of the baked geometry; only hits inside this root's data bounds count.</summary>
-    private int Probe(NavMeshData data, GeneratedLevelNavigationSettings s, NavMeshBuildSettings agent,
-                      List<Bounds> sources, out int hits)
+    /// <summary>Samples the tops of the sources in the same world coordinates as the NavMesh query.</summary>
+    private static int Probe(GeneratedLevelNavigationSettings s, NavMeshBuildSettings agent, List<Bounds> sources, out int hits)
     {
         hits = 0;
         if (sources.Count == 0) return 0;
         var filter = new NavMeshQueryFilter { agentTypeID = s.agentTypeID, areaMask = NavMesh.AllAreas };
         float radius = Mathf.Max(1f, agent.agentHeight);
-        Matrix4x4 toLocal = Matrix4x4.TRS(transform.position, transform.rotation, Vector3.one).inverse;
-        Bounds local = data.sourceBounds;
-        local.Expand(radius * 2f);
-
         int probes = Mathf.Min(MaxProbes, sources.Count);
         float step = sources.Count / (float)probes;
         for (int i = 0; i < probes; i++)
         {
             Bounds b = sources[Mathf.Min(sources.Count - 1, Mathf.FloorToInt(i * step))];
             Vector3 top = new Vector3(b.center.x, b.max.y, b.center.z);
-            if (NavMesh.SamplePosition(top, out NavMeshHit hit, radius, filter) &&
-                local.Contains(toLocal.MultiplyPoint3x4(hit.position)))
+            if (NavMesh.SamplePosition(top, out _, radius, filter))
                 hits++;
         }
         return probes;
@@ -494,7 +489,7 @@ public class GeneratedLevelNavigation : MonoBehaviour
             }
             s_Colliders.Clear();
 
-            if (go.GetComponent("Terrain") is Behaviour terrain && terrain.enabled)
+            if (go.TryGetComponent(out Terrain terrain) && terrain.enabled)
             {
                 hasGeometry = true;
                 if (inLayer) r.terrains++;

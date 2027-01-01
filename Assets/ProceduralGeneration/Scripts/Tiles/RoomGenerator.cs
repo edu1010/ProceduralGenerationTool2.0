@@ -35,7 +35,7 @@ public class RoomGenerator : MonoBehaviour
 
     }
 
-    public bool GenerateRoom(Nodo startPos,int width,int height)
+    public bool GenerateRoom(Nodo startPos, int width, int height, RandomRoomPlacementManager owner = null)
     {
         List<Nodo> paredes= new List<Nodo>();
         GameObject parent = new GameObject("Room_");
@@ -125,6 +125,7 @@ public class RoomGenerator : MonoBehaviour
         {
             pared.asociateGameObjectWithNode.GetComponent<NodeInfoToCollapse>().Collapse();
         }
+        independentRoom.Register(_gridGenerator, owner);
         return true;
         
     }
@@ -135,14 +136,14 @@ public class RoomGenerator : MonoBehaviour
                RoomCorridorRouter.IsCorridorNode(n.nodoLeft) || RoomCorridorRouter.IsCorridorNode(n.nodoRight);
     }
 
-    public void GenerateSelectedRoom(GridGenerator gridGenerator,int width,int height)
+    public void GenerateSelectedRoom(GridGenerator gridGenerator, int width, int height, RandomRoomPlacementManager owner = null)
     {
 
         _gridGenerator = gridGenerator;
 
 #if UNITY_EDITOR
         //if (CheckAllTheNodesHaveConection())
-        if (GenerateRoom(SelectableNode.nodesSelected[0], width, height))
+        if (GenerateRoom(SelectableNode.nodesSelected[0], width, height, owner))
         {
             print("VALID");
         }

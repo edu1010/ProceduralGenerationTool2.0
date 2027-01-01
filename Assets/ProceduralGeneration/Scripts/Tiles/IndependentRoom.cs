@@ -15,9 +15,21 @@ public class IndependentRoom : MonoBehaviour
     public List<CorridorData> corridorConectedToThisRoom= new List<CorridorData>();
     public List<TeleportStruct> portalsData = new List<TeleportStruct>();
     public RoomEventController roomEventController;
+    [SerializeField, HideInInspector] private GridGenerator sourceGrid;
+    [SerializeField, HideInInspector] private RandomRoomPlacementManager owner;
+    internal GridGenerator SourceGrid => sourceGrid;
+    internal RandomRoomPlacementManager Owner => owner;
+
+    internal void Register(GridGenerator grid, RandomRoomPlacementManager manager)
+    {
+        sourceGrid = grid;
+        owner = manager;
+        RandomRoomPlacementManager.OnAddRoom?.Invoke(this);
+    }
+
     private void OnEnable()
     {
-        RandomRoomPlacementManager.OnAddRoom?.Invoke(this);
+        if (sourceGrid != null) RandomRoomPlacementManager.OnAddRoom?.Invoke(this);
         if(roomEventController == null)
         {
             roomEventController = gameObject.AddComponent<RoomEventController>();

@@ -271,7 +271,8 @@ public class RandomRoomPlacementManager : MonoBehaviour
 
     private void AddRoom(IndependentRoom room)
     {
-        if (!_independentRooms.Contains(room))
+        if (room != null && (room.Owner != null ? room.Owner == this : room.SourceGrid == gridGenerator) &&
+            !_independentRooms.Contains(room))
             _independentRooms.Add(room);
     }
 
@@ -408,7 +409,7 @@ public class RandomRoomPlacementManager : MonoBehaviour
             return false;
 
         RoomGenerator.Instance._gridGenerator = gridGenerator;
-        return RoomGenerator.Instance.GenerateRoom(startPos, width, height);
+        return RoomGenerator.Instance.GenerateRoom(startPos, width, height, this);
     }
 
     private bool IsAreaFree(int startX, int startZ, int width, int height)

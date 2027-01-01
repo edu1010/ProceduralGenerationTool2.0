@@ -28,7 +28,7 @@ namespace TilesConPathFinding.CustomEditors
                     if (SelectableNode.nodesSelected == null || SelectableNode.nodesSelected.Count == 0)
                         Debug.LogWarning("[SceneButton] Select a grid node first.");
                     else
-                        RoomGenerator.Instance.GenerateSelectedRoom(gridGenerator, width, height);
+                        RoomGenerator.Instance.GenerateSelectedRoom(gridGenerator, width, height, randomRoomPlacementManager);
                 }
             }
             using (new EditorGUI.DisabledScope(randomRoomPlacementManager == null))
