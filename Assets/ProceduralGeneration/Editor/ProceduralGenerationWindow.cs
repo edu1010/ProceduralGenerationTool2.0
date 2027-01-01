@@ -1,9 +1,10 @@
-using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using ProceduralGenerationTool.EditorTools.Presets;
 using ProceduralPlanet = ProceduralGenerationTool.Planets.ProceduralPlanet;
+using ManualRoomEditorWindow = ProceduralGenerationTool.ManualRooms.EditorTools.ManualRoomEditorWindow;
 using ManualRoomWorkspace = ProceduralGenerationTool.ManualRooms.ManualRoomWorkspace;
 
 namespace ProceduralGenerationTool.EditorTools
@@ -12,11 +13,6 @@ namespace ProceduralGenerationTool.EditorTools
     public sealed class ProceduralGenerationWindow : EditorWindow
     {
         private const string MenuRoot = "Tools/Procedural Generation/";
-        private const string ManualRoomEditorMenu = MenuRoot + "Manual Room Editor";
-        // Preferred paths for the dedicated 2D / 3D Wave Function Collapse editors. If they are not
-        // registered, any "Wave Function"/"WFC" + "2D"/"3D" item under MenuRoot is used instead.
-        private const string Wfc2DMenu = MenuRoot + "Wave Function Collapse 2D";
-        private const string Wfc3DMenu = MenuRoot + "Wave Function Collapse 3D";
         private const string MethodPrefKey = "ProceduralGenerationTool.Window.Method";
 
         // Order is persisted in EditorPrefs; append new methods at the end.
@@ -141,7 +137,6 @@ namespace ProceduralGenerationTool.EditorTools
         private bool statsDirty = true;
         private int wfcCount, planetCount, workspaceCount, gameDataCount;
 
-        private static HashSet<string> menuPaths;
 
         // ---------------------------------------------------------------- Menu
 
@@ -178,11 +173,16 @@ namespace ProceduralGenerationTool.EditorTools
         [MenuItem(MenuRoot + "Create Wave Function Generator", priority = 20)]
         private static void CreateGeneratorMenu()
         {
-            var created = WaveFunctionEditorUtility.CreateGenerator();
-            if (HasOpenInstances<ProceduralGenerationWindow>()) GetWindow<ProceduralGenerationWindow>().SetGenerator(created);
+            Open(WaveFunctionEditorUtility.CreateGenerator());
         }
 
-        [MenuItem(MenuRoot + "Create Procedural Planet", priority = 21)]
+        [MenuItem(MenuRoot + "Create 3D Wave Function Generator", priority = 21)]
+        private static void Create3DGeneratorMenu()
+        {
+            Open(WaveFunctionEditorUtility.CreateGenerator(WaveFunctionEditorUtility.SampleKind.Modular3D));
+        }
+
+        [MenuItem(MenuRoot + "Create Procedural Planet", priority = 22)]
         private static void CreatePlanetMenu()
         {
             var created = PlanetEditorUtility.CreatePlanet();
@@ -327,10 +327,10 @@ namespace ProceduralGenerationTool.EditorTools
             bool compact = position.width < 440;
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
             {
-                using (new EditorGUI.DisabledScope(!MenuExists(ManualRoomEditorMenu)))
+                if (ToolbarButton("Manual Rooms", "editicon.sml", "Open the Manual Room Editor.", compact))
                 {
-                    if (ToolbarButton("Manual Rooms", "editicon.sml", "Open the Manual Room Editor.", compact))
-                        RunMenu(ManualRoomEditorMenu);
+                    ManualRoomEditorWindow.Open();
+                    GUIUtility.ExitGUI();
                 }
 
                 if (ToolbarButton("Level Editor", "UnityEditor.SceneHierarchyWindow", "Open the Level Editor (automata, connected rooms, roguelite).", compact))
@@ -339,20 +339,7 @@ namespace ProceduralGenerationTool.EditorTools
                     GUIUtility.ExitGUI();
                 }
 
-                string wfc2D = FindWfcMenu(Wfc2DMenu, "2D");
-                string wfc3D = FindWfcMenu(Wfc3DMenu, "3D");
-                if (wfc2D != null && ToolbarButton("WFC 2D", "Grid Icon", "Open the 2D Wave Function Collapse editor.", compact))
-                    RunMenu(wfc2D);
-                if (wfc3D != null && ToolbarButton("WFC 3D", "GridLayoutGroup Icon", "Open the 3D Wave Function Collapse editor.", compact))
-                    RunMenu(wfc3D);
-
                 GUILayout.FlexibleSpace();
-
-                if (ToolbarButton(null, "Refresh", "Refresh scene status and editor shortcuts.", true))
-                {
-                    menuPaths = null;
-                    statsDirty = true;
-                }
             }
         }
 
@@ -514,7 +501,6 @@ namespace ProceduralGenerationTool.EditorTools
             if (EditorApplication.isPlaying)
                 EditorGUILayout.HelpBox("Play Mode: output and setting changes are lost on exit.", MessageType.Warning);
 
-            DrawDedicatedWfcEditors();
             DrawGeneratorSection();
             if (generator == null) return;
 
@@ -522,33 +508,13 @@ namespace ProceduralGenerationTool.EditorTools
                 serializedGenerator = new SerializedObject(generator);
             serializedGenerator.Update();
 
+            GeneratorPresetGUI.DrawToolbar(serializedGenerator, GeneratorPresetSchemas.WaveFunctionCollapse);
             DrawRuleSetSection();
             DrawSettingsSection();
+            GeneratedPopulationGUI.Draw(generator.gameObject);
             DrawActionsSection();
 
             serializedGenerator.ApplyModifiedProperties();
-        }
-
-        private void DrawDedicatedWfcEditors()
-        {
-            string wfc2D = FindWfcMenu(Wfc2DMenu, "2D");
-            string wfc3D = FindWfcMenu(Wfc3DMenu, "3D");
-            if (wfc2D == null && wfc3D == null) return;
-
-            Section("Dedicated Editors");
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                using (new EditorGUI.DisabledScope(wfc2D == null))
-                {
-                    if (IconButton("2D Editor", "Grid Icon", "Open the 2D Wave Function Collapse editor.", GUILayout.Height(24)))
-                        RunMenu(wfc2D);
-                }
-                using (new EditorGUI.DisabledScope(wfc3D == null))
-                {
-                    if (IconButton("3D Editor", "GridLayoutGroup Icon", "Open the 3D Wave Function Collapse editor.", GUILayout.Height(24)))
-                        RunMenu(wfc3D);
-                }
-            }
         }
 
         private void DrawGeneratorSection()
@@ -569,11 +535,12 @@ namespace ProceduralGenerationTool.EditorTools
             var selected = WaveFunctionEditorUtility.FromSelection();
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (IconButton("Create", "Toolbar Plus", "Add a GameObject with a WaveFunctionGenerator to the scene (undoable)."))
+                if (EditorGUILayout.DropdownButton(new GUIContent("Create"), FocusType.Keyboard))
                 {
-                    SetGenerator(WaveFunctionEditorUtility.CreateGenerator());
-                    statsDirty = true;
-                    GUIUtility.ExitGUI();
+                    var menu = new GenericMenu();
+                    menu.AddItem(new GUIContent("2D Sprites"), false, () => CreateSceneGenerator(WaveFunctionEditorUtility.SampleKind.Sprites2D));
+                    menu.AddItem(new GUIContent("3D Modular Tiles"), false, () => CreateSceneGenerator(WaveFunctionEditorUtility.SampleKind.Modular3D));
+                    menu.DropDown(GUILayoutUtility.GetLastRect());
                 }
 
                 using (new EditorGUI.DisabledScope(selected == null || selected == generator))
@@ -604,6 +571,13 @@ namespace ProceduralGenerationTool.EditorTools
             }
         }
 
+        private void CreateSceneGenerator(WaveFunctionEditorUtility.SampleKind kind)
+        {
+            SetGenerator(WaveFunctionEditorUtility.CreateGenerator(kind));
+            statsDirty = true;
+            Repaint();
+        }
+
         private void DrawRuleSetSection()
         {
             Section("Rule Set");
@@ -617,7 +591,8 @@ namespace ProceduralGenerationTool.EditorTools
                 GUIUtility.ExitGUI();
             }
             var ruleSet = ruleSetProp.objectReferenceValue as WaveFunctionRuleSet;
-            var sample = WaveFunctionEditorUtility.LoadSample();
+            WaveFunctionEditorUtility.DrawSampleOptions(serializedGenerator);
+            WaveFunctionEditorUtility.DrawLayoutHint(serializedGenerator);
 
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -627,18 +602,6 @@ namespace ProceduralGenerationTool.EditorTools
                     if (created != null) ruleSetProp.objectReferenceValue = created;
                     serializedGenerator.ApplyModifiedProperties(); // ExitGUI skips the apply at the end of OnGUI.
                     GUIUtility.ExitGUI();
-                }
-
-                using (new EditorGUI.DisabledScope(sample == null || sample == ruleSet))
-                {
-                    if (IconButton("Use Sample", null, sample == null
-                            ? "Sample asset not found at " + WaveFunctionEditorUtility.SampleAssetPath
-                            : "Assign the starter floor/wall rule set."))
-                    {
-                        ruleSetProp.objectReferenceValue = sample;
-                        serializedGenerator.ApplyModifiedProperties();
-                        GUIUtility.ExitGUI();
-                    }
                 }
 
                 using (new EditorGUI.DisabledScope(ruleSet == null))
@@ -655,7 +618,7 @@ namespace ProceduralGenerationTool.EditorTools
 
             if (ruleSet == null) return;
 
-            if (ruleSet == sample)
+            if (WaveFunctionEditorUtility.IsSample(ruleSet))
                 EditorGUILayout.HelpBox("Shared starter asset. Use New… > Copy of Sample to customise.", MessageType.None);
 
             showRules = EditorGUILayout.Foldout(showRules, $"Tiles ({(ruleSet.tiles != null ? ruleSet.tiles.Length : 0)})", true);
@@ -695,6 +658,13 @@ namespace ProceduralGenerationTool.EditorTools
             EditorGUILayout.PropertyField(so.FindProperty(nameof(WaveFunctionGenerator.maxAttempts)));
             EditorGUILayout.PropertyField(so.FindProperty(nameof(WaveFunctionGenerator.spacing)));
             EditorGUILayout.PropertyField(so.FindProperty(nameof(WaveFunctionGenerator.generateOnStart)));
+            if (planeProp.boolValue)
+            {
+                var buildNavigation = so.FindProperty(nameof(WaveFunctionGenerator.buildNavigation));
+                EditorGUILayout.PropertyField(buildNavigation);
+                if (buildNavigation.boolValue)
+                    EditorGUILayout.PropertyField(so.FindProperty(nameof(WaveFunctionGenerator.navigationSettings)), true);
+            }
         }
 
         private void DrawActionsSection()
@@ -731,6 +701,9 @@ namespace ProceduralGenerationTool.EditorTools
             }
 
             WaveFunctionEditorUtility.DrawStatus(generator);
+            var navigation = generator.Output != null ? generator.Output.GetComponent<GeneratedLevelNavigation>() : null;
+            if (navigation != null && !string.IsNullOrEmpty(navigation.LastMessage))
+                EditorGUILayout.HelpBox(navigation.LastMessage, navigation.IsReady ? MessageType.Info : MessageType.Warning);
         }
 
         // ---------------------------------------------------------------- Planet
@@ -783,6 +756,7 @@ namespace ProceduralGenerationTool.EditorTools
                 serializedPlanet = new SerializedObject(planet);
             serializedPlanet.Update();
 
+            GeneratorPresetGUI.DrawToolbar(serializedPlanet, GeneratorPresetSchemas.Planet);
             Section("Settings");
             PlanetEditorUtility.DrawSettings(serializedPlanet);
             serializedPlanet.ApplyModifiedProperties();
@@ -805,13 +779,11 @@ namespace ProceduralGenerationTool.EditorTools
                     GUIUtility.ExitGUI();
                 }
 
-                if (method == Method.ConnectedRooms)
+                if (method == Method.ConnectedRooms &&
+                    IconButton("Manual Room Editor", "editicon.sml", "Create and edit rooms and corridors by hand.", GUILayout.Height(28)))
                 {
-                    using (new EditorGUI.DisabledScope(!MenuExists(ManualRoomEditorMenu)))
-                    {
-                        if (IconButton("Manual Room Editor", "editicon.sml", "Create and edit rooms and corridors by hand.", GUILayout.Height(28)))
-                            RunMenu(ManualRoomEditorMenu);
-                    }
+                    ManualRoomEditorWindow.Open();
+                    GUIUtility.ExitGUI();
                 }
             }
 
@@ -913,53 +885,5 @@ namespace ProceduralGenerationTool.EditorTools
             return clicked;
         }
 
-        private void RunMenu(string path)
-        {
-            if (string.IsNullOrEmpty(path) || !EditorApplication.ExecuteMenuItem(path))
-                ShowNotification(new GUIContent("Editor unavailable."));
-            GUIUtility.ExitGUI();
-        }
-
-        /// <summary>Menu item paths registered with [MenuItem], shortcut suffixes removed. Rebuilt after each domain reload.</summary>
-        private static HashSet<string> MenuPaths
-        {
-            get
-            {
-                if (menuPaths != null) return menuPaths;
-                menuPaths = new HashSet<string>();
-                foreach (var m in TypeCache.GetMethodsWithAttribute<MenuItem>())
-                {
-                    foreach (var attribute in m.GetCustomAttributes(typeof(MenuItem), false))
-                    {
-                        var item = (MenuItem)attribute;
-                        if (item.validate || string.IsNullOrEmpty(item.menuItem)) continue;
-                        menuPaths.Add(StripShortcut(item.menuItem));
-                    }
-                }
-                return menuPaths;
-            }
-        }
-
-        private static string StripShortcut(string path)
-        {
-            int space = path.LastIndexOf(' ');
-            if (space > 0 && space + 1 < path.Length && "%#&_".IndexOf(path[space + 1]) >= 0)
-                return path.Substring(0, space);
-            return path;
-        }
-
-        private static bool MenuExists(string path) => MenuPaths.Contains(path);
-
-        private static string FindWfcMenu(string preferred, string dimension)
-        {
-            if (MenuExists(preferred)) return preferred;
-            foreach (var path in MenuPaths)
-            {
-                if (!path.StartsWith(MenuRoot) || path.StartsWith(MenuRoot + "Create")) continue;
-                bool isWfc = path.Contains("Wave Function") || path.Contains("WFC");
-                if (isWfc && path.Contains(dimension)) return path;
-            }
-            return null;
-        }
     }
 }

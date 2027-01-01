@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b8f2d6e1a9c47e3b5d0f81c6a2e7b95, type: 3}
+  m_Name: DungeonRules_Branching
+  m_EditorClassIdentifier:
+  useFixedSeed: 0
+  seed: 12345
+  gridSizeMultiplier: 3
+  roomSpacing: 10
+  branchingMode: 1
+  minBranches: 1
+  maxBranches: 2
+  guaranteeRoomCount: 1
+  connectionMode: 1
+  loopChance: 0.25
+  teleportPlacement: 1

@@ -53,6 +53,22 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             Handles.DrawSolidRectangleWithOutline(CellRect(ws, new RectInt(cell, Vector2Int.one), y), fill, outline);
         }
 
+        /// <summary>Workspace cell under a Scene view GUI point, on the workspace plane at local height <paramref name="planeY"/>.</summary>
+        public static bool TryGetCursorCell(ManualRoomWorkspace ws, Vector2 guiPoint, out Vector2Int cell, float planeY = 0f)
+        {
+            cell = default;
+            if (ws == null) return false;
+            var ray = HandleUtility.GUIPointToWorldRay(guiPoint);
+            // Point and vector both include the workspace scale, so the intersection stays consistent.
+            var o = ws.transform.InverseTransformPoint(ray.origin);
+            var d = ws.transform.InverseTransformVector(ray.direction);
+            if (Mathf.Abs(d.y) < 1e-6f) return false;
+            float t = (planeY - o.y) / d.y;
+            if (t < 0f) return false;
+            cell = ws.LocalToCell(o + d * t);
+            return true;
+        }
+
         public static void DrawStatus(Object target)
         {
             var status = ManualRoomBuilder.GetStatus(target);
@@ -162,6 +178,9 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
                 sceneEditing = GUILayout.Toggle(sceneEditing, new GUIContent("Scene Handles", "Move / resize the room in the Scene view."), EditorStyles.miniButtonLeft);
                 doorEditing = GUILayout.Toggle(doorEditing, new GUIContent("Door Buttons", "Click wall cells in the Scene view to add or remove doors."), EditorStyles.miniButtonRight);
             }
+            ManualRoomSceneTools.DrawToolButtons(18f);
+            if (ManualRoomSceneTools.SuppressElementHandles)
+                EditorGUILayout.HelpBox("Room handles are hidden while the Place Room / Connect Doors tool is active. Switch to Select to edit this room in the Scene view.", MessageType.None);
             foreach (var t in targets) ManualRoomGUI.DrawElementActions((ManualRoom)t);
             if (GUILayout.Button("Open Manual Room Editor")) ManualRoomEditorWindow.Open();
             ManualRoomGUI.DrawStatus(room);
@@ -183,6 +202,8 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
 
                 Vector3 center = (corners[0] + corners[2]) * 0.5f;
                 Handles.Label(center + Vector3.up * 0.2f, $"{room.name}  {room.Width}x{room.Depth}  @ {room.origin.x},{room.origin.y}", EditorStyles.whiteBoldLabel);
+                // Placing / connecting owns the clicks: no move, resize or door handles competing with it.
+                if (ManualRoomSceneTools.SuppressElementHandles) return;
 
                 float handle = Mathf.Min(cs.x, cs.y) * 0.4f;
 
@@ -266,14 +287,8 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
                     var cap = isDoor ? (Handles.CapFunction)Handles.CubeHandleCap : Handles.SphereHandleCap;
                     if (Handles.Button(p, Quaternion.identity, size, size, cap))
                     {
-                        Undo.IncrementCurrentGroup();
-                        int group = Undo.GetCurrentGroup();
-                        Undo.SetCurrentGroupName(isDoor ? "Remove Door" : "Add Door");
-                        Undo.RecordObject(room, "Toggle Door");
-                        if (isDoor) room.doors.RemoveAll(d => d.Equals(slot));
-                        else room.doors.Add(slot);
-                        ManualRoomBuilder.Rebuild(room, false);
-                        Undo.CollapseUndoOperations(group);
+                        // Single undo step; corridors referencing later door indices are kept pointing at the same doors.
+                        ManualRoomBuilder.ToggleDoor(room, slot);
                         return;
                     }
                 }
@@ -322,13 +337,30 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             }
 
             if (corridor.HasRoute)
-                EditorGUILayout.HelpBox("Auto routed: cells follow the two doors whenever the rooms change.", MessageType.None);
+            {
+                bool valid = corridor.IsCurrentRouteValid(out string reason);
+                if (valid)
+                    EditorGUILayout.HelpBox($"Auto routed ({corridor.cells.Count} cells, {ManualCorridorRouter.CountTurns(corridor.cells)} turns). The route is kept while it stays valid and searched again, around rooms, corridors and other doors, when the rooms change.", MessageType.None);
+                else
+                    EditorGUILayout.HelpBox($"The current cells are not a valid route: {reason}." +
+                        (corridor.HasLastRoute && !corridor.LastRoute.Success ? "\nLast reroute failed: " + corridor.LastRoute.message : ""), MessageType.Warning);
+                if (GUILayout.Button(new GUIContent("Reroute", "Search a new route now, even if the current one is valid. If no route is found the current cells are kept.")))
+                {
+                    var result = ManualRoomBuilder.RerouteCorridor(corridor);
+                    if (!result.Success) EditorUtility.DisplayDialog("Reroute Corridor", result.message, "OK");
+                    GUIUtility.ExitGUI();
+                }
+            }
             else if (corridor.roomA != null || corridor.roomB != null)
                 EditorGUILayout.HelpBox("Route incomplete: assign both rooms and valid door indices, or clear them to edit cells by hand.", MessageType.Warning);
 
             EditorGUI.BeginChangeCheck();
             paintCells = GUILayout.Toggle(paintCells, new GUIContent("Paint Cells In Scene", "Click cells in the Scene view to add / remove corridor cells. Painting detaches auto routing."), "Button");
-            if (EditorGUI.EndChangeCheck()) SceneView.RepaintAll();
+            if (EditorGUI.EndChangeCheck())
+            {
+                if (paintCells) ManualRoomSceneTools.Deactivate("Manual room tools off: painting corridor cells.");
+                SceneView.RepaintAll();
+            }
 
             ManualRoomGUI.DrawElementActions(corridor);
             if (GUILayout.Button("Open Manual Room Editor")) ManualRoomEditorWindow.Open();
@@ -346,23 +378,17 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
                 var fill = new Color(ManualRoomGUI.CorridorColor.r, ManualRoomGUI.CorridorColor.g, ManualRoomGUI.CorridorColor.b, 0.15f);
                 foreach (var cell in corridor.cells) ManualRoomGUI.DrawCell(ws, cell, 0.03f, fill, ManualRoomGUI.CorridorColor);
 
-                if (!paintCells) return;
+                // The manual room Scene tools own the clicks while active.
+                if (!paintCells || ManualRoomSceneTools.Active != ManualSceneTool.None) return;
                 int id = GUIUtility.GetControlID(FocusType.Passive);
                 var e = Event.current;
                 if (e.type == EventType.Layout) HandleUtility.AddDefaultControl(id);
 
-                var ray = HandleUtility.GUIPointToWorldRay(e.mousePosition);
-                // Ray is in world space; convert to workspace space for the y = 0 plane.
-                var o = ws.transform.InverseTransformPoint(ray.origin);
-                var d = ws.transform.InverseTransformDirection(ray.direction);
-                if (Mathf.Abs(d.y) < 1e-5f) return;
-                float t = -o.y / d.y;
-                if (t < 0f) return;
-                var cellHit = ws.LocalToCell(o + d * t);
+                if (!ManualRoomGUI.TryGetCursorCell(ws, e.mousePosition, out var cellHit)) return;
                 ManualRoomGUI.DrawCell(ws, cellHit, 0.04f, new Color(1f, 1f, 1f, 0.1f), Color.white);
                 if (e.type == EventType.MouseMove) SceneView.RepaintAll();
 
-                if (e.type == EventType.MouseDown && e.button == 0 && !e.alt)
+                if (e.type == EventType.MouseDown && e.button == 0 && !e.alt && !Tools.viewToolActive && HandleUtility.nearestControl == id)
                 {
                     Undo.IncrementCurrentGroup();
                     int group = Undo.GetCurrentGroup();

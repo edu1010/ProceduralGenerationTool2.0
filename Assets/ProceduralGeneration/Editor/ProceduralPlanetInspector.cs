@@ -1,4 +1,5 @@
 using ProceduralGenerationTool.Planets;
+using ProceduralGenerationTool.EditorTools.Presets;
 using UnityEditor;
 using UnityEngine;
 
@@ -10,6 +11,7 @@ namespace ProceduralGenerationTool.EditorTools
         public override void OnInspectorGUI()
         {
             serializedObject.Update();
+            GeneratorPresetGUI.DrawToolbar(serializedObject, GeneratorPresetSchemas.Planet);
             PlanetEditorUtility.DrawSettings(serializedObject);
             serializedObject.ApplyModifiedProperties();
 

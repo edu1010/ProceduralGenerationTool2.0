@@ -124,13 +124,25 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             return maxX == int.MinValue ? Vector2Int.zero : new Vector2Int(maxX + 3, minZ);
         }
 
+        /// <summary>
+        /// Creates an auto-routed corridor between two existing door indices (always creates it; when no route is
+        /// found the corridor has no cells and its status explains why). Prefer <see cref="ConnectDoors"/>, which
+        /// checks the route first and creates nothing on failure.
+        /// </summary>
         public static ManualCorridor CreateCorridor(ManualRoomWorkspace ws, ManualRoom a, int doorA, ManualRoom b, int doorB)
         {
             if (ws == null || a == null || b == null || a == b) return null;
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             Undo.SetCurrentGroupName("Create Manual Corridor");
+            var corridor = CreateCorridorObject(ws, a, doorA, b, doorB);
+            Undo.CollapseUndoOperations(group);
+            Selection.activeGameObject = corridor.gameObject;
+            return corridor;
+        }
 
+        private static ManualCorridor CreateCorridorObject(ManualRoomWorkspace ws, ManualRoom a, int doorA, ManualRoom b, int doorB)
+        {
             var go = new GameObject(UniqueName(ws.transform, $"Corridor {a.name} - {b.name}"));
             Undo.RegisterCreatedObjectUndo(go, "Create Manual Corridor");
             Undo.SetTransformParent(go.transform, ws.transform, "Create Manual Corridor");
@@ -139,12 +151,142 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             corridor.roomA = a; corridor.doorA = doorA;
             corridor.roomB = b; corridor.doorB = doorB;
             corridor.ApplyPlacement();
-            corridor.Reroute();
-            Rebuild(corridor, false);
+            Rebuild(corridor, false); // routes (TryReroute) and builds the pieces
+            return corridor;
+        }
+
+        /// <summary>
+        /// Connects two doors with a new corridor as one undo step. Either end may be a wall slot that is not a door
+        /// yet; it becomes a door only when the route succeeds. The route is checked first (<see cref="ManualCorridorRouter.PlanConnection"/>):
+        /// on failure nothing is changed and the reason is returned.
+        /// </summary>
+        public static ManualCorridor ConnectDoors(ManualRoomWorkspace ws, ManualDoorRef a, ManualDoorRef b, out ManualRouteResult result)
+        {
+            result = ManualCorridorRouter.PlanConnection(ws, a, b);
+            if (!result.Success)
+            {
+                if (ws != null) SetStatus(ws, "Connect failed: " + result.message);
+                return null;
+            }
+            if (!CanEdit(a.room) || !CanEdit(b.room))
+            {
+                result = ManualRouteResult.Failure(ManualRouteStatus.InvalidEndpoints, "Both rooms must be editable scene objects.");
+                return null;
+            }
+
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            Undo.SetCurrentGroupName("Connect Doors");
+
+            int ia = AddDoor(a.room, a.door, false);
+            int ib = AddDoor(b.room, b.door, false);
+            var corridor = ia >= 0 && ib >= 0 ? CreateCorridorObject(ws, a.room, ia, b.room, ib) : null;
+
+            string invalid = null;
+            if (corridor == null || !corridor.IsCurrentRouteValid(out invalid))
+            {
+                // Should not happen (the plan was checked), but never leave half a connection behind.
+                Undo.CollapseUndoOperations(group);
+                Undo.RevertAllDownToGroup(group);
+                result = ManualRouteResult.Failure(ManualRouteStatus.NoPath,
+                    "The corridor could not be built (" + (invalid ?? "door could not be added") + "). Nothing was changed.");
+                SetStatus(ws, "Connect failed: " + result.message);
+                return null;
+            }
 
             Undo.CollapseUndoOperations(group);
-            Selection.activeGameObject = go;
+            Selection.activeGameObject = corridor.gameObject;
+            result.message = $"Connected {a} to {b}. {result.message}";
+            SetStatus(ws, result.message);
+            SetStatus(corridor, result.message);
             return corridor;
+        }
+
+        /// <summary>Forces a new route for an auto-routed corridor (single undo step). Failures keep the old cells.</summary>
+        public static ManualRouteResult RerouteCorridor(ManualCorridor corridor)
+        {
+            if (!CanEdit(corridor))
+                return ManualRouteResult.Failure(ManualRouteStatus.InvalidEndpoints, "The corridor is not in an editable workspace.");
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            Undo.SetCurrentGroupName("Reroute " + corridor.name);
+            Undo.RegisterCompleteObjectUndo(corridor, "Reroute " + corridor.name);
+            var result = corridor.TryReroute(true);
+            Rebuild(corridor, false, recordElement: false); // keeps the (valid) new cells
+            Undo.CollapseUndoOperations(group);
+            SetStatus(corridor, (result.Success ? "Rerouted: " : "Reroute failed: ") + result.message);
+            return result;
+        }
+
+        // ------------------------------------------------------------------ doors
+
+        /// <summary>Adds a door (no-op when it exists). Returns its index, or -1 when the slot does not fit the room.</summary>
+        public static int AddDoor(ManualRoom room, ManualRoomDoor slot, bool ownGroup = true)
+        {
+            if (!CanEdit(room) || !room.IsDoorValid(slot)) return -1;
+            int existing = room.IndexOfDoor(slot);
+            if (existing >= 0) return existing;
+            int group = -1;
+            if (ownGroup)
+            {
+                Undo.IncrementCurrentGroup();
+                group = Undo.GetCurrentGroup();
+                Undo.SetCurrentGroupName("Add Door");
+            }
+            Undo.RecordObject(room, "Add Door");
+            room.doors.Add(slot);
+            int index = room.doors.Count - 1;
+            Rebuild(room, false);
+            if (ownGroup) Undo.CollapseUndoOperations(group);
+            return index;
+        }
+
+        /// <summary>
+        /// Removes a door. Corridors that referenced a later door index are shifted so they keep pointing at the same
+        /// door; corridors that used the removed door get index -1 (route incomplete, their cells are kept).
+        /// </summary>
+        public static void RemoveDoor(ManualRoom room, ManualRoomDoor slot, bool ownGroup = true)
+        {
+            if (!CanEdit(room) || room.IndexOfDoor(slot) < 0) return;
+            int group = -1;
+            if (ownGroup)
+            {
+                Undo.IncrementCurrentGroup();
+                group = Undo.GetCurrentGroup();
+                Undo.SetCurrentGroupName("Remove Door");
+            }
+            var corridors = room.Workspace.GetCorridors();
+            Undo.RecordObject(room, "Remove Door");
+            int index;
+            while ((index = room.IndexOfDoor(slot)) >= 0)
+            {
+                foreach (var c in corridors)
+                {
+                    int a = ShiftDoorIndex(c.roomA == room, c.doorA, index);
+                    int b = ShiftDoorIndex(c.roomB == room, c.doorB, index);
+                    if (a == c.doorA && b == c.doorB) continue;
+                    Undo.RecordObject(c, "Remove Door");
+                    c.doorA = a;
+                    c.doorB = b;
+                    EditorUtility.SetDirty(c);
+                }
+                room.doors.RemoveAt(index);
+            }
+            Rebuild(room, false);
+            if (ownGroup) Undo.CollapseUndoOperations(group);
+        }
+
+        public static void ToggleDoor(ManualRoom room, ManualRoomDoor slot)
+        {
+            if (room == null) return;
+            if (room.IndexOfDoor(slot) >= 0) RemoveDoor(room, slot);
+            else AddDoor(room, slot);
+        }
+
+        private static int ShiftDoorIndex(bool sameRoom, int current, int removed)
+        {
+            if (!sameRoom || current < removed) return current;
+            return current == removed ? -1 : current - 1;
         }
 
         private static string UniqueName(Transform parent, string baseName)
@@ -188,6 +330,7 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             // Register a full snapshot before creating or destroying pieces, which flushes deferred Undo records.
             if (recordElement)
                 Undo.RegisterCompleteObjectUndo(element, "Refresh " + element.name);
+            string routeNote = null;
             if (element is ManualRoom room)
             {
                 if (!room.IsPlacementApplied())
@@ -200,7 +343,17 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             {
                 Undo.RecordObject(corridor.transform, "Place " + corridor.name);
                 corridor.ApplyPlacement();
-                if (corridor.HasRoute) corridor.Reroute();
+                if (corridor.HasRoute)
+                {
+                    // Keeps valid cells, searches a detour otherwise; a failure leaves the previous cells in place.
+                    var route = corridor.TryReroute();
+                    if (!route.Success) routeNote = "Route failed: " + route.message;
+                    else if (route.shape != ManualRouteShape.Kept) routeNote = route.message;
+                }
+                else if (corridor.roomA != null || corridor.roomB != null)
+                {
+                    routeNote = "Route incomplete (missing room or door index): cells are kept as they are.";
+                }
             }
 
             var root = EnsureGeneratedRoot(element);
@@ -282,7 +435,9 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
 
             if (selectionWasPiece && selected == null) Selection.activeGameObject = element.gameObject;
 
-            SetStatus(element, "Refreshed: " + result);
+            SetStatus(element, (routeNote != null ? routeNote + "\n" : "") + "Refreshed: " + result);
+            if (routeNote != null && routeNote.StartsWith("Route failed") && element.Workspace != null)
+                SetStatus(element.Workspace, $"'{element.name}': {routeNote}");
 
             if (refreshCorridors && element is ManualRoom)
             {
@@ -633,7 +788,11 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
                 for (int j = i + 1; j < rooms.Count; j++)
                     if (rooms[i].WorkspaceRect.Overlaps(rooms[j].WorkspaceRect))
                         issues.Add($"'{rooms[i].name}' overlaps '{rooms[j].name}'.");
-            foreach (var c in ws.GetCorridors())
+            var corridors = ws.GetCorridors();
+            var cellOwner = new Dictionary<Vector2Int, ManualCorridor>();
+            var reportedPairs = new HashSet<(ManualCorridor, ManualCorridor)>();
+            var doorUsers = new Dictionary<(ManualRoom, ManualRoomDoor), ManualCorridor>();
+            foreach (var c in corridors)
             {
                 if (c.cells == null) continue;
                 foreach (var r in rooms)
@@ -643,8 +802,29 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
                         if (r.WorkspaceRect.Contains(cell)) { hit = true; break; }
                     if (hit) issues.Add($"'{c.name}' passes through '{r.name}'.");
                 }
+                foreach (var cell in c.cells)
+                {
+                    if (cellOwner.TryGetValue(cell, out var other) && other != c)
+                    {
+                        if (reportedPairs.Add((other, c))) issues.Add($"'{c.name}' crosses '{other.name}' at {cell.x},{cell.y}.");
+                    }
+                    else cellOwner[cell] = c;
+                }
                 if ((c.roomA != null || c.roomB != null) && !c.HasRoute)
                     issues.Add($"'{c.name}' route is incomplete (missing room or door index).");
+                else if (c.HasRoute)
+                {
+                    if (!c.IsCurrentRouteValid(out var reason))
+                        issues.Add($"'{c.name}' auto route is not valid: {reason}. Use Reroute on the corridor or move the rooms.");
+                    foreach (var end in new[] { (c.roomA, c.doorA), (c.roomB, c.doorB) })
+                    {
+                        if (!ManualCorridor.TryGetDoor(end.Item1, end.Item2, out var door)) continue;
+                        var key = (end.Item1, door);
+                        if (doorUsers.TryGetValue(key, out var first) && first != c)
+                            issues.Add($"Door {door} of '{end.Item1.name}' is used by both '{first.name}' and '{c.name}'.");
+                        else doorUsers[key] = c;
+                    }
+                }
             }
             return issues;
         }

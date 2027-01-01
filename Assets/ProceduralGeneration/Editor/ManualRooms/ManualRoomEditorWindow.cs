@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using ProceduralGenerationTool.EditorTools;
 
 namespace ProceduralGenerationTool.ManualRooms.EditorTools
 {
@@ -12,7 +13,7 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
     {
         public const string MenuPath = "Tools/Procedural Generation/Manual Room Editor";
 
-        private static readonly string[] Tabs = { "Rooms", "Palette", "Legacy" };
+        private static readonly string[] Tabs = { "Rooms", "Palette", "Legacy", "Gameplay" };
         private static readonly ManualPieceKind[] Kinds =
         {
             ManualPieceKind.Floor, ManualPieceKind.Wall, ManualPieceKind.Corner,
@@ -22,7 +23,6 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
         [SerializeField] private ManualRoomWorkspace workspace;
         [SerializeField] private int tab;
         [SerializeField] private Vector2 scroll;
-        [SerializeField] private Vector2Int newRoomSize = new Vector2Int(6, 5);
         [SerializeField] private bool autoOrigin = true;
         [SerializeField] private Vector2Int newRoomOrigin;
         [SerializeField] private int connectA, connectB, connectDoorA, connectDoorB = 0;
@@ -51,12 +51,14 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
         private void OnEnable()
         {
             Undo.undoRedoPerformed += Repaint;
+            ManualRoomSceneTools.Changed += Repaint;
             if (workspace == null) workspace = ManualRoomBuilder.FindWorkspace();
         }
 
         private void OnDisable()
         {
             Undo.undoRedoPerformed -= Repaint;
+            ManualRoomSceneTools.Changed -= Repaint;
             if (elementEditor != null) DestroyImmediate(elementEditor);
         }
 
@@ -84,6 +86,7 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
         {
             DrawWorkspaceHeader();
             if (workspace == null) return;
+            ManualRoomSceneTools.Workspace = workspace; // the Scene tools act on the workspace shown here
 
             tab = GUILayout.Toolbar(tab, Tabs);
             scroll = EditorGUILayout.BeginScrollView(scroll);
@@ -91,7 +94,11 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             {
                 case 0: DrawRoomsTab(); break;
                 case 1: DrawPaletteTab(); break;
-                default: DrawLegacyTab(); break;
+                case 2: DrawLegacyTab(); break;
+                case 3:
+                    GeneratedNavigationGUI.Draw(workspace.gameObject);
+                    GeneratedPopulationGUI.Draw(workspace.gameObject);
+                    break;
             }
             EditorGUILayout.EndScrollView();
         }
@@ -146,6 +153,9 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             var rooms = workspace.GetRooms();
             var corridors = workspace.GetCorridors();
 
+            DrawSceneTools();
+
+            EditorGUILayout.Space(6);
             EditorGUILayout.LabelField("Grid", EditorStyles.boldLabel);
             var wso = new SerializedObject(workspace);
             EditorGUI.BeginChangeCheck();
@@ -167,18 +177,27 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
 
             EditorGUILayout.Space(6);
             EditorGUILayout.LabelField("New Room", EditorStyles.boldLabel);
-            newRoomSize = EditorGUILayout.Vector2IntField(new GUIContent("Size (cells)", "Walls included, minimum 3x3."), newRoomSize);
-            newRoomSize = new Vector2Int(Mathf.Max(ManualRoom.MinimumSize, newRoomSize.x), Mathf.Max(ManualRoom.MinimumSize, newRoomSize.y));
+            ManualRoomSceneTools.PlaceSize = EditorGUILayout.Vector2IntField(
+                new GUIContent("Size (cells)", "Walls included, minimum 3x3. Shared with the Place Room Scene tool."), ManualRoomSceneTools.PlaceSize);
             autoOrigin = EditorGUILayout.Toggle(new GUIContent("Place Next To Others", "Put the room east of the existing rooms."), autoOrigin);
             using (new EditorGUI.DisabledScope(autoOrigin))
                 newRoomOrigin = EditorGUILayout.Vector2IntField("Origin (cell)", autoOrigin ? ManualRoomBuilder.SuggestOrigin(workspace) : newRoomOrigin);
             if (workspace.palette == null)
                 EditorGUILayout.HelpBox("The workspace has no palette, so new rooms have no pieces. Assign one in the Palette tab.", MessageType.Warning);
-            if (GUILayout.Button("Add Room", GUILayout.Height(24)))
+            using (new EditorGUILayout.HorizontalScope())
             {
-                var origin = autoOrigin ? ManualRoomBuilder.SuggestOrigin(workspace) : newRoomOrigin;
-                ManualRoomBuilder.CreateRoom(workspace, origin, newRoomSize);
-                GUIUtility.ExitGUI();
+                if (GUILayout.Button(new GUIContent("Add Room", "Create the room at the origin above."), GUILayout.Height(24)))
+                {
+                    var origin = autoOrigin ? ManualRoomBuilder.SuggestOrigin(workspace) : newRoomOrigin;
+                    ManualRoomBuilder.CreateRoom(workspace, origin, ManualRoomSceneTools.PlaceSize, ManualRoomSceneTools.PlaceDefaultDoor);
+                    GUIUtility.ExitGUI();
+                }
+                if (GUILayout.Button(new GUIContent("Place In Scene...", "Activate the Place Room tool and click grid cells in the Scene view."), GUILayout.Height(24)))
+                {
+                    ManualRoomSceneTools.Activate(ManualSceneTool.PlaceRoom);
+                    FocusSceneView();
+                    GUIUtility.ExitGUI();
+                }
             }
 
             EditorGUILayout.Space(6);
@@ -237,15 +256,51 @@ namespace ProceduralGenerationTool.ManualRooms.EditorTools
             bool ok = connectA != connectB &&
                       ManualCorridor.TryGetDoor(rooms[connectA], connectDoorA, out _) &&
                       ManualCorridor.TryGetDoor(rooms[connectB], connectDoorB, out _);
-            if (!ok) EditorGUILayout.HelpBox("Both rooms need a valid door (add one with the door buttons in the Scene view).", MessageType.None);
-            using (new EditorGUI.DisabledScope(!ok))
+            if (!ok) EditorGUILayout.HelpBox("Both rooms need a valid door (add one with the door buttons in the Scene view, or use the Connect Doors Scene tool, which turns wall cells into doors).", MessageType.None);
+            using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button("Create Corridor"))
+                using (new EditorGUI.DisabledScope(!ok))
                 {
-                    ManualRoomBuilder.CreateCorridor(workspace, rooms[connectA], connectDoorA, rooms[connectB], connectDoorB);
+                    if (GUILayout.Button(new GUIContent("Create Corridor", "Route a corridor around rooms, corridors and other doors. Nothing is created if no route exists.")))
+                    {
+                        var a = new ManualDoorRef(rooms[connectA], rooms[connectA].doors[connectDoorA]);
+                        var b = new ManualDoorRef(rooms[connectB], rooms[connectB].doors[connectDoorB]);
+                        if (ManualRoomBuilder.ConnectDoors(workspace, a, b, out var result) == null)
+                            ShowNotification(new GUIContent("Not connected:\n" + result.message));
+                        GUIUtility.ExitGUI();
+                    }
+                }
+                if (GUILayout.Button(new GUIContent("Connect In Scene...", "Activate the Connect Doors tool and click two doors / wall cells in the Scene view.")))
+                {
+                    ManualRoomSceneTools.Activate(ManualSceneTool.ConnectDoors);
+                    FocusSceneView();
                     GUIUtility.ExitGUI();
                 }
             }
+        }
+
+        private void DrawSceneTools()
+        {
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                EditorGUILayout.LabelField("Scene Tools", EditorStyles.boldLabel);
+                ManualRoomSceneTools.DrawToolButtons(24f);
+                var active = ManualRoomSceneTools.Active;
+                string text = ManualRoomSceneTools.Hint(active);
+                var type = MessageType.None;
+                if (active != ManualSceneTool.None && !string.IsNullOrEmpty(ManualRoomSceneTools.Feedback))
+                {
+                    text = ManualRoomSceneTools.Feedback;
+                    type = ManualRoomSceneTools.FeedbackType;
+                }
+                EditorGUILayout.HelpBox(text, type);
+            }
+        }
+
+        private static void FocusSceneView()
+        {
+            var view = SceneView.lastActiveSceneView;
+            if (view != null) view.Focus(); // Esc and clicks go straight to the Scene view
         }
 
         private static void DoorRow(string label, string[] names, List<ManualRoom> rooms, ref int roomIndex, ref int doorIndex)

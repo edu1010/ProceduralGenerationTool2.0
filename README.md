@@ -6,17 +6,19 @@ A Unity project for generating tile maps, caves, connected rooms, roguelite dung
 
 Open the repository folder in Unity. The project is saved in Unity 2022.3 format and was checked with **2022.3.54f1** and **Unity 6.3.6f1**. On first open in Unity 6, Unity updates the project packages and imports the existing assets. The original 3D examples include `.blend` models, which Unity imports through Blender.
 
-In Unity, choose **Tools > Procedural Generation > Open Tool Window**. Select a method from the top of the window.
+In Unity, choose **Tools > Procedural Generation > Open Tool Window**. Select a generator from the method picker. The same menu opens the **Planet Generator**, **Level Editor**, and **Manual Room Editor** directly.
 
 ## Wave Function Collapse
 
-1. Select **Wave Function Collapse**, then **Create New** in **Scene Generator**. The component starts with the included floor and wall rule set.
-2. Set the grid width, height, spacing, and seed. Turn on **Use XZ Plane** for a ground grid, or leave it off for an XY grid.
-3. Click **Generate** to create prefab instances under **Wave Function Output**, then **Frame Output** to see them in the Scene view. In Edit mode, generating and clearing support Undo.
+1. Select **Wave Function Collapse**, then choose **Create > 2D Sprites** or **Create > 3D Modular Tiles** in **Scene Generator**. Use **Apply 2D Sample** or **Apply 3D Sample** to switch the rule set and grid layout of an existing generator.
+2. Set the grid width, height, spacing, and seed. The 3D starter kit uses 2 × 2 unit tiles on the XZ plane and includes floors, straight corridors, corners, junctions, dead ends, and solid rock.
+3. Click **Generate** to create prefab instances under **Wave Function Output**, then **Frame** to see them in the Scene view. In Edit mode, generating and clearing support Undo.
 
-Use **Create New…** in **Rule Set** to copy the sample or start with an empty asset. Add a prefab and a positive weight for each tile. A tile's north edge must match the south edge of its upper neighbour, and its east edge must match the west edge of its right neighbour. Labels are case-sensitive, blank matches blank, and the outer boundary is open. To use different rotations, author a prefab and matching edge labels for each orientation.
+Use **New…** in **Rule Set** to copy a sample or start with an empty asset. Add a prefab and a positive weight for each tile. A tile's north edge must match the south edge of its upper neighbour, and its east edge must match the west edge of its right neighbour. Labels are case-sensitive, blank matches blank, and the outer boundary is open.
 
 The seed reproduces the layout for the same grid and rule set. The solver tries up to **Max Attempts** times on a contradiction and reports when it cannot find a layout. A failed generation preserves the previous result. The grid supports up to 65,536 cells. Enable **Generate On Start** to run the component when the scene starts.
+
+For 3D prefabs, place the prefab pivot at the cell centre on the XZ plane and size the geometry to the grid spacing. North is local +Z and east is local +X. Use the rule's **Quarter Turns** to reuse a prefab in multiple orientations. Enter the labels for the edges after the turn. A rule set can carry its spacing and plane so **Use Rule Set Layout** can apply them together.
 
 ## Procedural planets
 
@@ -40,20 +42,38 @@ Turn on **Allow Portal Fallback** if you want to link the remaining groups with 
 
 ## Manual room editor
 
-Open **Tools > Procedural Generation > Manual Room Editor** and choose **Create Workspace**. In **Rooms**, add a room or select an existing one to change its footprint, position, and doors. **Connect Doors** lays an L-shaped corridor between two selected doors. For custom routes, use **Paint Cells In Scene** in the corridor's Inspector.
+Open **Tools > Procedural Generation > Manual Room Editor** and choose **Create Workspace**. Use the tools in the Scene view or on the **Rooms** tab.
+
+- **Place Room** previews a snapped footprint. Click to place it. Room size and anchoring are configurable before placing.
+- **Select** picks an existing room or corridor. Use the room handles to move, resize, or adjust doors. Shift-click picks an individual prefab instance.
+- **Connect Doors** takes two door or wall clicks. A valid route becomes a corridor and creates any required doors in the same Undo step. The router uses a clear L path or searches for a detour around rooms and corridors. For hand-drawn routes, use **Paint Cells In Scene** in the corridor Inspector.
+
+Press **Esc** to cancel the current selection or leave the active tool. Use **Gameplay** to bake navigation or populate the workspace.
 
 In **Palette**, inspect the floor, wall, corner, door, and corridor prefabs. Choose **Save Copy As…** to make a workspace-specific palette. Changes made to prefab slots in the panel update the managed pieces that use them. Select an individual piece in the scene to apply a swap to that cell. **Refresh All** applies edits made to the palette elsewhere in Unity.
 
 Use **Legacy > Convert All** to make editable copies of rooms and corridors built by the original generator. The conversion retains the original scene objects. The new layout and its prefab assignments are saved with the scene.
 
-## Rules and examples
+## Presets and default rules
 
-The **Open Example Scene** button is available for each existing method. **Open Legacy Level Editor** opens the original multi-level workflow and exposes the new rule settings for those methods.
+Use **Presets > Save New…** to save settings to a project asset. Select it from the preset picker and choose **Apply** to restore the values, or **Reset to Default** to load the method's starter configuration. Applying a preset supports Undo. Presets save references to reusable assets such as rule sets. To experiment with the rules themselves, make a copy of the rule asset first.
+
+The **Level Editor** has preset lists for **Cellular Automata**, **Connected Rooms**, and **Roguelite Dungeon**. It also lets you assign the included Classic, Open Caverns, Single Cave, Branching, and Loops rule assets. Select a method from the main window to open its example scene.
 
 | Method | Where to configure rules | Scene in `Assets/ProceduralGeneration/Scenes/` |
 | --- | --- | --- |
-| Cellular Automata | Create **Assets > Create > Procedural Generation > Cellular Automata Rules**. Assign it on the component or in the legacy editor. The asset controls the seed, birth and survival thresholds, borders, and how caves are joined or filtered. | `ExempleAutomata.unity` |
-| Connected Rooms | Expand **Room Placement Settings** in the legacy editor or on a `RandomRoomPlacementManager` with an initialized grid. Configure retries, room padding, corridor attempts, and NavMesh generation. | `ExempleRandoomRoomsWaveFunction.unity` |
-| Roguelite Dungeon | Create **Assets > Create > Procedural Generation > Dungeon Generation Rules** and assign it to **Dungeon Rules** in the legacy editor. The asset controls the seed, branching, loops, room spacing, and portal placement. | `ExempleDungeonRogueLite.unity` |
+| Cellular Automata | **Cellular Automata Rules** controls the seed, birth and survival thresholds, borders, and how caves are joined or filtered. | `ExempleAutomata.unity` |
+| Connected Rooms | **Room Placement Settings** controls placement retries, room padding, corridor attempts, and NavMesh generation. | `ExempleRandoomRoomsWaveFunction.unity` |
+| Roguelite Dungeon | **Dungeon Rules** controls the seed, branching, loops, room spacing, and portal placement. | `ExempleDungeonRogueLite.unity` |
+
+## Level content and navigation
+
+In **Level Editor > Level Content**, add an entry for each prefab or empty spawn point. Set its requested **Count** and **Height Offset** from the floor surface. Use **Bounds Bottom** to align the bottom of the model, or **Pivot** to offset the prefab origin. Automatic height uses +Y for XZ maps and −Z for XY maps viewed from the front. Choose +Y for platformer prefabs that need vertical clearance. The default placement fills distinct anchors first and can share them to reach the requested count. **Distinct Only** reports a shortfall when there are fewer valid anchors than requested.
+
+Store reusable entries in an **Assets > Create > Procedural Generation > Level Population Profile** asset. Assign a profile to a level, a manual workspace in **Gameplay**, or a WFC generator in **Level Content**. WFC places content on baked walkable cells or on explicit **Level Population Anchor Point** components in tile prefabs. In manual rooms, floor cells are used automatically and authored anchor points can override them per room.
+
+Connected rooms bake a NavMesh after corridor routing when **Build Nav Mesh** is enabled. The 3D WFC sample enables **Build Navigation**. In the manual editor, choose **Gameplay > Bake Navigation** after editing the layout. Navigation is scoped to the generated layout's geometry, with layer, geometry and agent settings available. Use **Exclude From Generated Nav Mesh** on scenery that should be omitted. For a manually baked scene, the generated surface can rebuild when entering Play Mode.
+
+Open **Tools > Procedural Generation > Enemy Examples** to create a playable sandbox for the 2D top-down pursuer, 2D platform patroller, or 3D shooter. Press **Play** to see the enemies and spawners act. The folder `Assets/ProceduralGeneration/Resources/EnemyExamples` contains the example prefabs. Assign a target or tag the scene's player `Player`. The 3D shooter can use a baked NavMesh for pursuit.
 
 For the original tools and illustrations, see the [Spanish manual in the original repository](https://github.com/edu1010/ProceduralGenerationTool#readme).

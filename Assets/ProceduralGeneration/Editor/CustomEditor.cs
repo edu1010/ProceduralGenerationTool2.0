@@ -2,6 +2,7 @@
 using UnityEngine;
 using UnityEditor;
 using System.Collections.Generic;
+using ProceduralGenerationTool.EditorTools.Presets;
 using TilesConPathFinding.CustomEditors;
 
 public class CustomEditor : EditorWindow
@@ -10,32 +11,33 @@ public class CustomEditor : EditorWindow
     private List<Level> levels = new List<Level>();
     private int currentLevelIndex = 0;
     public GameObject floor;
-    int horizontalSizeOfTheGrid=100;
-    int verticalSizeeOfTheGrid=50;
+    [SerializeField] private int horizontalSizeOfTheGrid = 100;
+    [SerializeField] private int verticalSizeeOfTheGrid = 50;
     DataNeededByMenu infoMenu;
     public TypeOfCreation typeOfCreation;
     public TypeOfEditor   typeOfEditor = TypeOfEditor.AUTOLEVEL;
     private RoomGenerator _roomGenerator;
-    AnimationCurve GameDifficult = new AnimationCurve(new Keyframe(0, 0), new Keyframe(1, 1));
+    [SerializeField] private AnimationCurve GameDifficult = new AnimationCurve(new Keyframe(0, 0), new Keyframe(1, 1));
 
 
 
-    int automataWidth = 40;
-    int automataHeight = 40;
-    int automatanSteps = 1;
-    float fillRate = 0.545f;
+    [SerializeField] private int automataWidth = 40;
+    [SerializeField] private int automataHeight = 40;
+    [SerializeField] private int automatanSteps = 1;
+    [SerializeField] private float fillRate = 0.545f;
 
 
     DungeonGenerator _dungeonGenerator;
 
-    int maxHeight=10;
-    int maxWidth = 10   ;
-    int minHeight =4;
-    int minWidth=4;
+    [SerializeField] private int maxHeight = 10;
+    [SerializeField] private int maxWidth = 10;
+    [SerializeField] private int minHeight = 4;
+    [SerializeField] private int minWidth = 4;
     [SerializeField] private RoomPlacementSettings roomPlacementSettings = new RoomPlacementSettings();
     [SerializeField] private CellularAutomataRules cellularAutomataRules;
     [SerializeField] private DungeonGenerationRules dungeonRules;
     private SerializedObject windowSettings;
+    private Vector2 scroll;
 
     /// <summary>Level Editor menu path (formerly "Tool/Procedural level creator").</summary>
     public const string MenuPath = "Tools/Procedural Generation/Level Editor";
@@ -71,7 +73,12 @@ public class CustomEditor : EditorWindow
         {
             floor = infoMenu.FloorOfTheGrid;
         }
-        CreateNewLevel();
+        if (levels.Count == 0)
+        {
+            if (cellularAutomataRules == null) cellularAutomataRules = GenerationDefaults.LoadCaveRules();
+            if (dungeonRules == null) dungeonRules = GenerationDefaults.LoadDungeonRules();
+            CreateNewLevel();
+        }
 
     }
 
@@ -101,8 +108,20 @@ public class CustomEditor : EditorWindow
 
     private void OnGUI()
     {
+        using (var view = new EditorGUILayout.ScrollViewScope(scroll))
+        {
+            scroll = view.scrollPosition;
+            DrawLevelSettings();
+        }
+    }
+
+    private void DrawLevelSettings()
+    {
         if (infoMenu == null)
             EditorGUILayout.HelpBox("Resources/infoMenu (DataNeededByMenu) was not found. Generation needs it.", MessageType.Warning);
+
+        windowSettings.Update();
+        GeneratorPresetGUI.DrawToolbar(windowSettings, GeneratorPresetSchemas.ForLevel(typeOfCreation));
 
         GUILayout.BeginHorizontal();
 
@@ -141,7 +160,7 @@ public class CustomEditor : EditorWindow
             
         }
         if (typeOfCreation == TypeOfCreation.RogueLite)
-            dungeonRules = (DungeonGenerationRules)EditorGUILayout.ObjectField("Dungeon Rules", dungeonRules, typeof(DungeonGenerationRules), false);
+            DrawRules(nameof(dungeonRules), GenerationDefaults.DungeonRules, typeof(DungeonGenerationRules));
 
         if (typeOfEditor != TypeOfEditor.MANUAL_EDITOR)
         {
@@ -159,7 +178,7 @@ public class CustomEditor : EditorWindow
             automataHeight = (int)EditorGUILayout.IntField("Vertical size of the grid:", automataHeight);
             automatanSteps = (int)EditorGUILayout.IntField("Number of steps:", automatanSteps);
             fillRate = EditorGUILayout.Slider("Fill rate", fillRate, 0f, 1f);
-            cellularAutomataRules = (CellularAutomataRules)EditorGUILayout.ObjectField("Cellular Automata Rules", cellularAutomataRules, typeof(CellularAutomataRules), false);
+            DrawRules(nameof(cellularAutomataRules), GenerationDefaults.CaveRules, typeof(CellularAutomataRules));
             
             //GenerateLevel();
             //return; 
@@ -189,15 +208,27 @@ public class CustomEditor : EditorWindow
         }
     }
 
+    private void DrawRules(string propertyName, (string name, string resource, string tooltip)[] builtIns, System.Type assetType)
+    {
+        windowSettings.Update();
+        var rules = windowSettings.FindProperty(propertyName);
+        EditorGUILayout.PropertyField(rules);
+        GeneratorPresetGUI.DrawBuiltInRulesPicker(rules, builtIns, assetType, "Built-in Rules");
+        windowSettings.ApplyModifiedProperties();
+    }
+
     private void DrawLevelInterface(Level level)
     {
-        GUILayout.Label("Level Data", EditorStyles.boldLabel);
+        if (typeOfEditor == TypeOfEditor.MANUAL_EDITOR && typeOfCreation == TypeOfCreation.RoomsConnetedWithAStar)
+        {
+            GenerateLevel();
+            return;
+        }
 
-        GUILayout.Space(10);
-        GenerateLevel();
-       
-        GUILayout.Space(10);
-        if (typeOfEditor == TypeOfEditor.MANUAL_EDITOR) { return; }
+        EditorGUILayout.Space(8);
+        LevelPopulationEditorGUI.DrawLevelContent(level, typeOfCreation);
+
+        EditorGUILayout.Space(6);
         SerializedProperty roomListProperty = level.roomListProperty;
 
         EditorGUILayout.BeginHorizontal();
@@ -236,8 +267,6 @@ public class CustomEditor : EditorWindow
 
         GUILayout.Space(10);
 
-        level.scrollPosition = EditorGUILayout.BeginScrollView(level.scrollPosition);
-
         int roomToRemoveIndex = -1;
         int eventToRemoveIndex = -1;
         int roomOfEventToRemoveIndex = -1;
@@ -275,23 +304,9 @@ public class CustomEditor : EditorWindow
                 {
                     eventsListProperty.arraySize++;
                     level.serializedLevelData.ApplyModifiedProperties();
-                    level.eventFoldouts[i] = new bool[eventsListProperty.arraySize];
                 }
-                else
-                {
-                    
-                    if(level.eventFoldouts[i]==null)
-                    {
-                        int numberOfEnemies = roomProperty.FindPropertyRelative("NumberOfEnemies").intValue;
-                        if (numberOfEnemies > 0)
-                        {
-                            eventsListProperty.arraySize++;
-                            level.serializedLevelData.ApplyModifiedProperties();
-                            level.eventFoldouts[i] = new bool[eventsListProperty.arraySize];
-                        }
-                    }
-                }
-
+                if (level.eventFoldouts[i] == null || level.eventFoldouts[i].Length != eventsListProperty.arraySize)
+                    System.Array.Resize(ref level.eventFoldouts[i], eventsListProperty.arraySize);
                 EditorGUILayout.EndHorizontal();
 
                 for (int j = 0; j < eventsListProperty.arraySize; j++)
@@ -326,8 +341,6 @@ public class CustomEditor : EditorWindow
             EditorGUILayout.EndVertical();
         }
         
-        EditorGUILayout.EndScrollView();
-
         if (roomToRemoveIndex != -1)
         {
             roomListProperty.DeleteArrayElementAtIndex(roomToRemoveIndex);
@@ -346,6 +359,9 @@ public class CustomEditor : EditorWindow
         }
 
         level.serializedLevelData.ApplyModifiedProperties();
+        if (level.populationFoldout) LevelPopulationEditorGUI.DrawSceneActions(gd, currentLevelIndex);
+        EditorGUILayout.Space(8);
+        GenerateLevel();
     }
 
     private string[] GetLevelNames()
@@ -359,7 +375,7 @@ public class CustomEditor : EditorWindow
     }
     public void GenerateLevel()
     {
-        if (GUILayout.Button("Generate level"))
+        if (GUILayout.Button("Generate Level", GUILayout.Height(28)))
         {
             CreateGameData();
 
@@ -435,6 +451,13 @@ public class CustomEditor : EditorWindow
         gd.dungeonGenerator = _dungeonGenerator;
         gd.cellularAutomataRules = cellularAutomataRules;
         gd.levels = levels;
+        foreach (var level in levels)
+        {
+            var grid = level.levelData.gridGenerator;
+            grid.floor = floor;
+            grid.horizontalSize = Mathf.Max(1, horizontalSizeOfTheGrid);
+            grid.verticalSize = Mathf.Max(1, verticalSizeeOfTheGrid);
+        }
         gd.typeOfCreation = typeOfCreation;
         gd.typeOfEditor = typeOfEditor;
         gd.floor = floor;

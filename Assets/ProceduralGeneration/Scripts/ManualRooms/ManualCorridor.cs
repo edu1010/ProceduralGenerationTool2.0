@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -6,7 +7,8 @@ namespace ProceduralGenerationTool.ManualRooms
     /// <summary>
     /// Corridor made of workspace cells. Straight / corner pieces and their rotations are derived from the
     /// neighbouring corridor cells and from adjacent room doors (legacy NodeInfoToCollapse conventions).
-    /// When both rooms are assigned, <see cref="Reroute"/> rebuilds an L-shaped path between their doors.
+    /// When both rooms are assigned, <see cref="TryReroute(bool)"/> keeps / finds a path between their doors that avoids
+    /// rooms, other corridors and other doors (<see cref="ManualCorridorRouter"/>).
     /// </summary>
     [DisallowMultipleComponent]
     [AddComponentMenu("Procedural Generation/Manual Corridor")]
@@ -34,35 +36,109 @@ namespace ProceduralGenerationTool.ManualRooms
             return room.IsDoorValid(door);
         }
 
-        /// <summary>Recomputes <see cref="cells"/> from the assigned doors. Returns false when the route is incomplete.</summary>
-        public bool Reroute()
+        [NonSerialized] private ManualRouteResult lastRoute;
+        [NonSerialized] private bool hasLastRoute;
+
+        /// <summary>True once <see cref="TryReroute"/> ran since the last domain reload.</summary>
+        public bool HasLastRoute => hasLastRoute;
+        /// <summary>Result of the last <see cref="TryReroute"/> (not serialized).</summary>
+        public ManualRouteResult LastRoute => lastRoute;
+
+        /// <summary>True when this corridor references <paramref name="door"/> of <paramref name="room"/> as one of its ends.</summary>
+        public bool UsesDoor(ManualRoom room, ManualRoomDoor door)
         {
+            if (room == null) return false;
+            if (roomA == room && TryGetDoor(roomA, doorA, out var a) && a.Equals(door)) return true;
+            return roomB == room && TryGetDoor(roomB, doorB, out var b) && b.Equals(door);
+        }
+
+        public bool TryGetRouteEndpoints(out ManualRouteEndpoint from, out ManualRouteEndpoint to)
+        {
+            from = to = default;
             if (!HasRoute) return false;
             TryGetDoor(roomA, doorA, out var a);
             TryGetDoor(roomB, doorB, out var b);
-            cells = BuildLPath(roomA.DoorOutsideCell(a), a.side, roomB.DoorOutsideCell(b));
+            from = ManualRouteEndpoint.FromDoor(roomA, a);
+            to = ManualRouteEndpoint.FromDoor(roomB, b);
             return true;
         }
 
-        /// <summary>L-shaped path, leaving along the door axis first.</summary>
-        public static List<Vector2Int> BuildLPath(Vector2Int from, ManualRoomSide fromSide, Vector2Int to)
+        /// <summary>Rooms, other corridors and foreign door fronts of the workspace (this corridor excluded).</summary>
+        public ManualRouteObstacles BuildRouteObstacles()
         {
-            var path = new List<Vector2Int>();
-            var c = from;
-            path.Add(c);
-            bool xFirst = fromSide == ManualRoomSide.East || fromSide == ManualRoomSide.West;
-            for (int pass = 0; pass < 2; pass++)
+            TryGetDoor(roomA, doorA, out var a);
+            TryGetDoor(roomB, doorB, out var b);
+            return ManualRouteObstacles.FromWorkspace(Workspace, this, roomA, a, roomB, b);
+        }
+
+        /// <summary>True when the current <see cref="cells"/> still connect both doors without crossing anything (either direction).</summary>
+        public bool IsCurrentRouteValid(out string reason)
+        {
+            if (!TryGetRouteEndpoints(out var from, out var to))
             {
-                bool alongX = (pass == 0) == xFirst;
-                while (alongX ? c.x != to.x : c.y != to.y)
+                reason = "the route is incomplete";
+                return false;
+            }
+            var obstacles = BuildRouteObstacles();
+            if (ManualCorridorRouter.IsRouteValid(cells, from, to, obstacles, out reason)) return true;
+            if (cells != null && cells.Count > 0)
+            {
+                var reversed = new List<Vector2Int>(cells);
+                reversed.Reverse();
+                if (ManualCorridorRouter.IsRouteValid(reversed, to, from, obstacles, out _))
                 {
-                    if (alongX) c.x += c.x < to.x ? 1 : -1;
-                    else c.y += c.y < to.y ? 1 : -1;
-                    path.Add(c);
+                    reason = null;
+                    return true;
                 }
             }
-            return path;
+            return false;
         }
+
+        /// <summary>
+        /// Updates <see cref="cells"/> from the assigned doors. Current cells that are still a valid route are kept
+        /// (stable, no piece churn) unless <paramref name="force"/> is set. On failure the previous cells are left
+        /// untouched and the failure is returned (and stored in <see cref="LastRoute"/>).
+        /// </summary>
+        public ManualRouteResult TryReroute(bool force = false) => TryReroute(force, ManualRouteSettings.Default);
+
+        public ManualRouteResult TryReroute(bool force, ManualRouteSettings settings)
+        {
+            ManualRouteResult result;
+            if (!TryGetRouteEndpoints(out var from, out var to))
+            {
+                result = ManualRouteResult.Failure(ManualRouteStatus.InvalidEndpoints,
+                    "Route incomplete: assign two different rooms and valid door indices.");
+            }
+            else if (!force && IsCurrentRouteValid(out _))
+            {
+                result = ManualRouteResult.Succeeded(new List<Vector2Int>(cells), ManualRouteShape.Kept, "Current route is still valid.");
+            }
+            else
+            {
+                result = ManualCorridorRouter.Route(from, to, BuildRouteObstacles(), settings);
+                if (result.Success)
+                {
+                    cells = new List<Vector2Int>(result.cells);
+                }
+                else if (cells != null && cells.Count > 0)
+                {
+                    result.message += " The previous cells were kept.";
+                }
+            }
+            lastRoute = result;
+            hasLastRoute = true;
+            return result;
+        }
+
+        /// <summary>
+        /// Same as <c>TryReroute(false).Success</c>. Before the routing update this always replaced the cells with an
+        /// L path; now valid cells are kept, detours are searched and failures leave the cells unchanged.
+        /// </summary>
+        public bool Reroute() => TryReroute(false).Success;
+
+        /// <summary>L-shaped path, leaving along the door axis first (legacy shape, not checked against obstacles).</summary>
+        public static List<Vector2Int> BuildLPath(Vector2Int from, ManualRoomSide fromSide, Vector2Int to) =>
+            ManualCorridorRouter.BuildLPath(from, fromSide == ManualRoomSide.East || fromSide == ManualRoomSide.West, to);
 
         public void ApplyPlacement()
         {

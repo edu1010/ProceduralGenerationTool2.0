@@ -102,6 +102,7 @@ namespace ProceduralGenerationTool.EditorTools
             generatorObject.FindProperty(nameof(WaveFunctionGenerator.ruleSet)).objectReferenceValue = sample;
             generatorObject.FindProperty(nameof(WaveFunctionGenerator.spacing)).vector2Value = spacing;
             generatorObject.FindProperty(nameof(WaveFunctionGenerator.useXZPlane)).boolValue = xz;
+            generatorObject.FindProperty(nameof(WaveFunctionGenerator.buildNavigation)).boolValue = xz;
             generatorObject.ApplyModifiedProperties();
             Undo.SetCurrentGroupName($"Apply Wave Function {SampleLabel(kind)}");
             Undo.CollapseUndoOperations(group);

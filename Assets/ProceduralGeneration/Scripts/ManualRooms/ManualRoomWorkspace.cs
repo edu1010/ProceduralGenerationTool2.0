@@ -65,6 +65,40 @@ namespace ProceduralGenerationTool.ManualRooms
             return cells;
         }
 
+        /// <summary>First active room whose footprint (walls included) contains the workspace cell.</summary>
+        public ManualRoom FindRoomAt(Vector2Int cell)
+        {
+            foreach (var room in GetRooms())
+                if (room != null && room.isActiveAndEnabled && room.WorkspaceRect.Contains(cell)) return room;
+            return null;
+        }
+
+        /// <summary>First active corridor that has the workspace cell.</summary>
+        public ManualCorridor FindCorridorAt(Vector2Int cell)
+        {
+            foreach (var c in GetCorridors())
+                if (c != null && c.isActiveAndEnabled && c.cells != null && c.cells.Contains(cell)) return c;
+            return null;
+        }
+
+        /// <summary>
+        /// Corridor that already uses a door (or wall slot): it references the door as an end, or one of its cells lies
+        /// in front of it (building a door there would link into that corridor).
+        /// </summary>
+        public ManualCorridor FindCorridorUsingDoor(ManualRoom room, ManualRoomDoor door, ManualCorridor ignore = null)
+        {
+            if (room == null) return null;
+            bool valid = room.IsDoorValid(door);
+            Vector2Int outside = valid ? room.DoorOutsideCell(door) : default;
+            foreach (var c in GetCorridors())
+            {
+                if (c == null || c == ignore || !c.isActiveAndEnabled) continue;
+                if (c.UsesDoor(room, door)) return c;
+                if (valid && c.cells != null && c.cells.Contains(outside)) return c;
+            }
+            return null;
+        }
+
         private void OnValidate()
         {
             cellSize = new Vector2(Mathf.Max(0.0001f, cellSize.x), Mathf.Max(0.0001f, cellSize.y));

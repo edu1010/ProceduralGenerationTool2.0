@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7c3e9a41b2d84f6e9a0b5c17d8e2f3a4, type: 3}
+  m_Name: CaveRules_Default
+  m_EditorClassIdentifier:
+  useFixedSeed: 0
+  seed: 12345
+  overrideFillRate: 0
+  fillRate: 0.545
+  overrideSteps: 0
+  smoothingSteps: 1
+  birthThreshold: 5
+  survivalThreshold: 4
+  countCenterCell: 1
+  outOfBoundsMode: 0
+  forceBorderWalls: 1
+  minCaveSize: 0
+  clusterHandling: 0
+  maxMergeIterations: 0

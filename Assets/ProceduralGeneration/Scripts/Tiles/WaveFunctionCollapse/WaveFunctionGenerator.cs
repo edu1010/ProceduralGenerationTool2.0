@@ -16,13 +16,20 @@ public sealed class WaveFunctionGenerator : MonoBehaviour
              "a rule's quarter turns are applied on top of it.")]
     public bool useXZPlane;
     public bool generateOnStart;
+    [Tooltip("Bake navigation for the generated XZ layout before spawning content.")]
+    public bool buildNavigation;
+    public GeneratedLevelNavigationSettings navigationSettings = new GeneratedLevelNavigationSettings();
 
     [SerializeField, HideInInspector] private Transform output;
     public Transform Output => output;
+    public event System.Action<WaveFunctionGenerator> LayoutGenerated;
+    public event System.Action<WaveFunctionGenerator> LayoutCleared;
 
     private void Start()
     {
         if (generateOnStart) Generate();
+        else if (useXZPlane && buildNavigation && output != null && !output.TryGetComponent<GeneratedLevelNavigation>(out _))
+            GeneratedLevelNavigation.TryBakeRoot(output.gameObject, out _, navigationSettings);
     }
 
     [ContextMenu("Generate")]
@@ -123,13 +130,22 @@ public sealed class WaveFunctionGenerator : MonoBehaviour
             if (output && output.parent == transform) Undo.DestroyObjectImmediate(output.gameObject);
             output = container.transform;
             PrefabUtility.RecordPrefabInstancePropertyModifications(this);
+            FinishGeneration();
             return true;
         }
 #endif
         Clear();
         output = container.transform;
         container.SetActive(true);
+        FinishGeneration();
         return true;
+    }
+
+    private void FinishGeneration()
+    {
+        if (useXZPlane && buildNavigation && output.gameObject.activeInHierarchy)
+            GeneratedLevelNavigation.TryBakeRoot(output.gameObject, out _, navigationSettings);
+        LayoutGenerated?.Invoke(this);
     }
 
     [ContextMenu("Clear")]
@@ -143,11 +159,13 @@ public sealed class WaveFunctionGenerator : MonoBehaviour
             Undo.DestroyObjectImmediate(output.gameObject);
             output = null;
             PrefabUtility.RecordPrefabInstancePropertyModifications(this);
+            LayoutCleared?.Invoke(this);
             return;
         }
 #endif
         output.gameObject.SetActive(false);
         Destroy(output.gameObject);
         output = null;
+        LayoutCleared?.Invoke(this);
     }
 }

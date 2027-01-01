@@ -43,6 +43,18 @@ namespace ProceduralGenerationTool.ManualRooms
             return result;
         }
 
+        /// <summary>Index of <paramref name="door"/> in <see cref="doors"/> (-1 when absent). Corridors reference doors by this index.</summary>
+        public int IndexOfDoor(ManualRoomDoor door) => doors != null ? doors.IndexOf(door) : -1;
+
+        public bool ContainsCell(Vector2Int workspaceCell) => WorkspaceRect.Contains(workspaceCell);
+
+        /// <summary>Wall slot (door candidate, corners excluded) at a workspace cell of this room.</summary>
+        public bool TryGetWallSlotAt(Vector2Int workspaceCell, out ManualRoomDoor slot)
+        {
+            slot = default;
+            return ContainsCell(workspaceCell) && TryGetWallSlot(workspaceCell - origin, out slot);
+        }
+
         public Vector2Int DoorLocalCell(ManualRoomDoor door)
         {
             switch (door.side)

@@ -1,3 +1,4 @@
+using ProceduralGenerationTool.EditorTools.Presets;
 using UnityEditor;
 using UnityEngine;
 
@@ -10,6 +11,7 @@ namespace ProceduralGenerationTool.EditorTools
         public override void OnInspectorGUI()
         {
             serializedObject.Update();
+            GeneratorPresetGUI.DrawToolbar(serializedObject, GeneratorPresetSchemas.WaveFunctionCollapse);
             var ruleSetProp = serializedObject.FindProperty(nameof(WaveFunctionGenerator.ruleSet));
 
             var ruleSetBefore = ruleSetProp.objectReferenceValue;
@@ -77,7 +79,11 @@ namespace ProceduralGenerationTool.EditorTools
                 }
             }
 
-            if (single) WaveFunctionEditorUtility.DrawStatus(generator);
+            if (single)
+            {
+                WaveFunctionEditorUtility.DrawStatus(generator);
+                GeneratedPopulationGUI.Draw(generator.gameObject);
+            }
 
             if (GUILayout.Button("Open Procedural Generation Window", EditorStyles.miniButton))
                 ProceduralGenerationWindow.Open(generator);
