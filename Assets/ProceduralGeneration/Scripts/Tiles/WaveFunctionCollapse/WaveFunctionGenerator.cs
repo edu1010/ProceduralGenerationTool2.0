@@ -12,7 +12,8 @@ public sealed class WaveFunctionGenerator : MonoBehaviour
     public int seed = 1;
     [Range(1, 100)] public int maxAttempts = 8;
     public Vector2 spacing = Vector2.one;
-    [Tooltip("North points along local Z instead of Y. Prefabs retain their authored rotation.")]
+    [Tooltip("North points along local Z instead of Y (3D ground plane). Prefabs retain their authored rotation; " +
+             "a rule's quarter turns are applied on top of it.")]
     public bool useXZPlane;
     public bool generateOnStart;
 
@@ -72,7 +73,8 @@ public sealed class WaveFunctionGenerator : MonoBehaviour
 
             for (iCell = 0; iCell < layout.Length; iCell++)
             {
-                GameObject prefab = tiles[layout[iCell]].prefab;
+                WaveFunctionRule rule = tiles[layout[iCell]];
+                GameObject prefab = rule.prefab;
                 GameObject instance;
 #if UNITY_EDITOR
                 if (!Application.isPlaying)
@@ -92,6 +94,9 @@ public sealed class WaveFunctionGenerator : MonoBehaviour
                 float x = iCell % width * spacing.x;
                 float y = iCell / width * spacing.y;
                 instance.transform.localPosition = useXZPlane ? new Vector3(x, 0, y) : new Vector3(x, y, 0);
+                // Untouched for unturned tiles, so their authored rotation is not even recorded as an override.
+                if (rule.NormalizedQuarterTurns != 0)
+                    instance.transform.localRotation = rule.PlaneRotation(useXZPlane) * prefab.transform.localRotation;
 #if UNITY_EDITOR
                 if (!Application.isPlaying)
                     PrefabUtility.RecordPrefabInstancePropertyModifications(instance.transform);

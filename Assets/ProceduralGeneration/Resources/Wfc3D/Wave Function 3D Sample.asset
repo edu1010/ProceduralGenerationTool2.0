@@ -1,0 +1,137 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 92b508f94f334e4582d73b68238279d0, type: 3}
+  m_Name: Wave Function 3D Sample
+  m_EditorClassIdentifier:
+  tiles:
+  - prefab: {fileID: 7310001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f011, type: 3}
+    weight: 6
+    quarterTurns: 0
+    north: open
+    east: open
+    south: open
+    west: open
+  - prefab: {fileID: 7320001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f012, type: 3}
+    weight: 1
+    quarterTurns: 0
+    north: open
+    east: open
+    south: open
+    west: open
+  - prefab: {fileID: 7330001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f013, type: 3}
+    weight: 3
+    quarterTurns: 0
+    north: open
+    east: wall
+    south: open
+    west: wall
+  - prefab: {fileID: 7330001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f013, type: 3}
+    weight: 3
+    quarterTurns: 1
+    north: wall
+    east: open
+    south: wall
+    west: open
+  - prefab: {fileID: 7340001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f014, type: 3}
+    weight: 2
+    quarterTurns: 0
+    north: open
+    east: open
+    south: wall
+    west: wall
+  - prefab: {fileID: 7340001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f014, type: 3}
+    weight: 2
+    quarterTurns: 1
+    north: wall
+    east: open
+    south: open
+    west: wall
+  - prefab: {fileID: 7340001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f014, type: 3}
+    weight: 2
+    quarterTurns: 2
+    north: wall
+    east: wall
+    south: open
+    west: open
+  - prefab: {fileID: 7340001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f014, type: 3}
+    weight: 2
+    quarterTurns: 3
+    north: open
+    east: wall
+    south: wall
+    west: open
+  - prefab: {fileID: 7350001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f015, type: 3}
+    weight: 2
+    quarterTurns: 0
+    north: open
+    east: open
+    south: open
+    west: wall
+  - prefab: {fileID: 7350001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f015, type: 3}
+    weight: 2
+    quarterTurns: 1
+    north: wall
+    east: open
+    south: open
+    west: open
+  - prefab: {fileID: 7350001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f015, type: 3}
+    weight: 2
+    quarterTurns: 2
+    north: open
+    east: wall
+    south: open
+    west: open
+  - prefab: {fileID: 7350001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f015, type: 3}
+    weight: 2
+    quarterTurns: 3
+    north: open
+    east: open
+    south: wall
+    west: open
+  - prefab: {fileID: 7360001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f016, type: 3}
+    weight: 1
+    quarterTurns: 0
+    north: open
+    east: wall
+    south: wall
+    west: wall
+  - prefab: {fileID: 7360001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f016, type: 3}
+    weight: 1
+    quarterTurns: 1
+    north: wall
+    east: open
+    south: wall
+    west: wall
+  - prefab: {fileID: 7360001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f016, type: 3}
+    weight: 1
+    quarterTurns: 2
+    north: wall
+    east: wall
+    south: open
+    west: wall
+  - prefab: {fileID: 7360001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f016, type: 3}
+    weight: 1
+    quarterTurns: 3
+    north: wall
+    east: wall
+    south: wall
+    west: open
+  - prefab: {fileID: 7370001, guid: 5fd3c1e07a9b4e2c8d61b0a47e93f017, type: 3}
+    weight: 4
+    quarterTurns: 0
+    north: wall
+    east: wall
+    south: wall
+    west: wall
+  hasLayoutHint: 1
+  cellSpacing: {x: 2, y: 2}
+  useXZPlane: 1

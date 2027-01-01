@@ -11,23 +11,18 @@ namespace ProceduralGenerationTool.EditorTools
         {
             serializedObject.Update();
             var ruleSetProp = serializedObject.FindProperty(nameof(WaveFunctionGenerator.ruleSet));
-            var sample = WaveFunctionEditorUtility.LoadSample();
 
             var ruleSetBefore = ruleSetProp.objectReferenceValue;
             DrawPropertiesExcluding(serializedObject, "m_Script");
             // Only a rule-set change alters the layout below (validation messages); end the pass then.
             bool changed = ruleSetProp.objectReferenceValue != ruleSetBefore;
-
-            if (!ruleSetProp.hasMultipleDifferentValues && ruleSetProp.objectReferenceValue == null && sample != null)
-            {
-                if (GUILayout.Button("Apply Sample Rule Set"))
-                {
-                    ruleSetProp.objectReferenceValue = sample;
-                    changed = true;
-                }
-            }
             serializedObject.ApplyModifiedProperties();
             if (changed) GUIUtility.ExitGUI();
+
+            // Both helpers apply this SerializedObject with their own undo group and exit the GUI pass on click.
+            EditorGUILayout.Space(2);
+            WaveFunctionEditorUtility.DrawSampleOptions(serializedObject);
+            WaveFunctionEditorUtility.DrawLayoutHint(serializedObject);
 
             var generator = (WaveFunctionGenerator)target;
             bool single = targets.Length == 1;
