@@ -26,6 +26,12 @@ The component rebuilds its mesh from the saved scene settings. Use **Save Meshâ€
 
 The generator builds a welded icosphere and applies seeded radial displacement on the CPU. The project took general inspiration from [Sebastian Lague's Solar System experiment](https://github.com/SebLague/Solar-System/tree/Development).
 
+### Terrain detail
+
+In **Texturing**, set **Surface Mode** to **Terrain Detail**. The mode uses sea level, slope, and local curvature to blend soil, rock, deposits, and water. **Rock Slope**, **Blend Softness**, and **Curvature Strength** control where the layers appear. **Vertex Color** remains the default.
+
+The included **Planet Surface** material adds procedural detail and accepts optional **Soil Detail** and **Rock Detail** textures. Duplicate the material to give one planet a different surface. Saved meshes retain the layer weights and display them with the Planet Surface shader. This option takes inspiration from the terrain texturing section of *Creating Spherical Worlds* by Kate Compton and colleagues.
+
 ## Connected rooms
 
 **Connect Rooms** searches for walkable corridors between separate groups of rooms, trying nearby rooms and their available outward-facing doors first. The inspector reports how many groups remain disconnected and where to find their rooms. Use **Room Padding** to leave routing space, and **Use Fixed Seed** to reproduce placement in a new grid.

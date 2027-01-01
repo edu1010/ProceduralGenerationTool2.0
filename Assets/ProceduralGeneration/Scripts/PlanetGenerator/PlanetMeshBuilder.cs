@@ -8,15 +8,25 @@ namespace ProceduralGenerationTool.Planets
     /// Builds planet meshes on the CPU: a welded icosphere (midpoint subdivision) displaced along each
     /// vertex direction by layered seeded noise, with elevation-based vertex colours.
     /// Vertex colour alpha carries smoothness for the bundled "Procedural Generation/Planet Surface" shader.
+    /// In <see cref="PlanetSurfaceMode.TerrainDetail"/> mode, terrain weights are also written to UV3 (see <see cref="TerrainUVChannel"/>).
     /// </summary>
     public static class PlanetMeshBuilder
     {
         public const string DefaultMeshName = "Procedural Planet";
 
+        /// <summary>
+        /// UV channel holding terrain metadata in <see cref="PlanetSurfaceMode.TerrainDetail"/> mode:
+        /// (x = sea-level radius, y = rock 0..1, z = signed curvature -1..1 (+ hollow / deposit, - ridge / highlight), w = water 0..1).
+        /// Absent in Vertex Color mode; the shader treats x == 0 as "no terrain detail".
+        /// </summary>
+        public const int TerrainUVChannel = 3;
+
         private sealed class UnitSphere
         {
             public Vector3[] vertices;
             public int[] triangles;
+            public int[] ringStart; // CSR one-ring adjacency: neighbours of i are ring[ringStart[i] .. ringStart[i + 1])
+            public int[] ring;
         }
 
         private struct Crater
@@ -124,14 +134,106 @@ namespace ProceduralGenerationTool.Planets
                 colors[i] = c;
             }
 
-            mesh.Clear();
+            // Drop old streams when switching a reused mesh back to Vertex Color.
+            mesh.Clear(keepVertexLayout: false);
             mesh.indexFormat = count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16;
             mesh.vertices = vertices;
             mesh.colors32 = colors;
             mesh.SetTriangles(sphere.triangles, 0, false);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
+
+            if (s.surfaceMode == PlanetSurfaceMode.TerrainDetail)
+                mesh.SetUVs(TerrainUVChannel, ComputeTerrainWeights(s, sphere, elevation, mesh.normals, landSpan, fullSpan));
         }
+
+        /// <summary>
+        /// Per-vertex terrain weights derived from the generated surface (see <see cref="TerrainUVChannel"/>).
+        /// Water uses the same raw elevation / sea-level test as the geometry; rock uses the angle between the
+        /// surface normal and radial up; curvature is the radial-height Laplacian over the one-ring divided by the
+        /// local squared edge length, smoothed once and normalised by the RMS land curvature, so it does not
+        /// depend on radius or subdivision level.
+        /// </summary>
+        private static Vector4[] ComputeTerrainWeights(PlanetSettings s, UnitSphere sphere, float[] elevation,
+                                                       Vector3[] normals, float landSpan, float fullSpan)
+        {
+            EnsureOneRing(sphere);
+            Vector3[] dirs = sphere.vertices;
+            int[] ringStart = sphere.ringStart, ring = sphere.ring;
+            int count = dirs.Length;
+
+            var water = new float[count];
+            var relief = new float[count];
+            float band = Mathf.Max(0.04f * fullSpan, 1e-5f);
+            for (int i = 0; i < count; i++)
+            {
+                float aboveSea = elevation[i] - s.seaLevel;
+                water[i] = s.ocean ? Smooth01(0.5f - aboveSea / band) : 0f;
+                // Use the same displacement as the mesh before multiplying by radius. This keeps
+                // round-off in the unit directions from creating curvature on a perfectly flat sphere.
+                relief[i] = s.ocean && aboveSea < 0f ? 0f : s.heightScale * Mathf.Max(aboveSea / landSpan, -1f);
+            }
+
+            // Radial-height Laplacian (removes the sphere's own curvature) per unit squared edge length.
+            var raw = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                float sumR = 0f, sumE = 0f;
+                int a = ringStart[i], b = ringStart[i + 1];
+                for (int k = a; k < b; k++)
+                {
+                    int j = ring[k];
+                    sumR += relief[j];
+                    sumE += (dirs[j] - dirs[i]).sqrMagnitude;
+                }
+                int n = b - a;
+                raw[i] = n > 0 && sumE > 1e-20f ? (sumR / n - relief[i]) / (sumE / n) : 0f;
+            }
+
+            var curvature = new float[count];
+            double sqr = 0;
+            int land = 0;
+            for (int i = 0; i < count; i++)
+            {
+                float sum = 0f;
+                int a = ringStart[i], b = ringStart[i + 1];
+                for (int k = a; k < b; k++) sum += raw[ring[k]];
+                float c = b > a ? 0.5f * raw[i] + 0.5f * sum / (b - a) : raw[i];
+                curvature[i] = c;
+                if (water[i] < 0.5f) { sqr += (double)c * c; land++; }
+            }
+            float rms = land > 0 ? (float)System.Math.Sqrt(sqr / land) : 0f;
+            float curvatureScale = rms > 1e-12f && !float.IsInfinity(rms) ? s.curvatureStrength / rms : 0f;
+
+            float halfWidth = Mathf.Max(s.rockSlope * s.blendSoftness * 0.75f, 0.5f);
+            float rockStart = s.rockSlope - halfWidth;
+            float curveWidth = 0.5f + 1.5f * s.blendSoftness;
+
+            var weights = new Vector4[count];
+            for (int i = 0; i < count; i++)
+            {
+                float dry = 1f - water[i];
+                float angle = s.heightScale > 0f
+                    ? Mathf.Acos(Mathf.Clamp(Vector3.Dot(normals[i], dirs[i]), -1f, 1f)) * Mathf.Rad2Deg
+                    : 0f;
+                float rock = Smooth01((angle - rockStart) / (2f * halfWidth)) * dry;
+
+                float c = curvature[i] * curvatureScale;
+                float curve = Mathf.Sign(c) * Smooth01((Mathf.Abs(c) - 0.25f) / curveWidth) * dry;
+
+                weights[i] = new Vector4(s.radius, Finite01(rock), Finite(curve), Finite01(water[i]));
+            }
+            return weights;
+        }
+
+        private static float Smooth01(float x)
+        {
+            x = Mathf.Clamp01(x);
+            return x * x * (3f - 2f * x);
+        }
+
+        private static float Finite(float v) => float.IsNaN(v) || float.IsInfinity(v) ? 0f : Mathf.Clamp(v, -1f, 1f);
+        private static float Finite01(float v) => float.IsNaN(v) || float.IsInfinity(v) ? 0f : Mathf.Clamp01(v);
 
         private static float RawElevation(Vector3 dir, PlanetSettings s, uint continentSeed, uint ridgeSeed, Crater[] craters)
         {
@@ -244,6 +346,31 @@ namespace ProceduralGenerationTool.Planets
             }
 
             return new UnitSphere { vertices = vertices.ToArray(), triangles = faces };
+        }
+
+        private static void EnsureOneRing(UnitSphere sphere)
+        {
+            if (sphere.ringStart != null) return;
+
+            // The closed, consistently wound icosphere lists each directed edge exactly once.
+            // The resulting neighbour ranges are cached only for levels using Terrain Detail.
+            int[] faces = sphere.triangles;
+            var offsets = new int[sphere.vertices.Length + 1];
+            foreach (int vertex in faces) offsets[vertex + 1]++;
+            for (int i = 1; i < offsets.Length; i++) offsets[i] += offsets[i - 1];
+
+            var cursors = (int[])offsets.Clone();
+            var neighbours = new int[faces.Length];
+            for (int f = 0; f < faces.Length; f += 3)
+            {
+                int a = faces[f], b = faces[f + 1], c = faces[f + 2];
+                neighbours[cursors[a]++] = b;
+                neighbours[cursors[b]++] = c;
+                neighbours[cursors[c]++] = a;
+            }
+
+            sphere.ring = neighbours;
+            sphere.ringStart = offsets;
         }
 
         private static int Midpoint(int a, int b, List<Vector3> vertices, Dictionary<long, int> cache)

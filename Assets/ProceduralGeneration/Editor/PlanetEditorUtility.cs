@@ -180,6 +180,11 @@ namespace ProceduralGenerationTool.EditorTools
             SetStatus(planet, true, $"Saved to {path}. The planet now shows this asset; Generate returns to procedural output.");
         }
 
+        private static bool HasTerrainData(Mesh mesh)
+        {
+            return mesh != null && mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord0 + PlanetMeshBuilder.TerrainUVChannel);
+        }
+
         private static string Describe(ProceduralPlanet planet, string prefix)
         {
             var mesh = planet.CurrentMesh;
@@ -219,6 +224,8 @@ namespace ProceduralGenerationTool.EditorTools
                         int level = it.intValue;
                         EditorGUILayout.LabelField(" ", $"{PlanetMeshBuilder.VertexCount(level):N0} vertices, {PlanetMeshBuilder.TriangleCount(level):N0} triangles", EditorStyles.miniLabel);
                     }
+                    if (it.name == nameof(PlanetSettings.surfaceMode) && it.enumValueIndex == (int)PlanetSurfaceMode.TerrainDetail)
+                        EditorGUILayout.LabelField(" ", "Detail look (scale, tints, textures) is on the Planet Surface material.", EditorStyles.miniLabel);
                 }
             }
 
@@ -274,11 +281,16 @@ namespace ProceduralGenerationTool.EditorTools
                 : "No mesh yet.";
             EditorGUILayout.LabelField(state, EditorStyles.miniLabel);
 
+            bool terrainDetail = planet.Settings.surfaceMode == PlanetSurfaceMode.TerrainDetail;
+            if (planet.IsUsingBakedMesh && terrainDetail != HasTerrainData(planet.BakedMesh))
+                EditorGUILayout.HelpBox("The saved mesh was baked with a different surface mode. Generate (and save again) to apply the current mode.", MessageType.Info);
+
             var meshRenderer = planet.GetComponent<MeshRenderer>();
             if (meshRenderer != null && meshRenderer.sharedMaterial != null && meshRenderer.sharedMaterial.shader != null
                 && meshRenderer.sharedMaterial.shader.name != ProceduralPlanet.SurfaceShaderName)
                 EditorGUILayout.HelpBox("The assigned material does not use the \"" + ProceduralPlanet.SurfaceShaderName +
-                                        "\" shader, so the elevation colours (vertex colours) may not show.", MessageType.None);
+                                        "\" shader, so the elevation colours (vertex colours)" + (terrainDetail ? " and terrain detail" : "") +
+                                        " may not show.", terrainDetail ? MessageType.Warning : MessageType.None);
         }
     }
 }

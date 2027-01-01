@@ -3,6 +3,15 @@ using UnityEngine;
 
 namespace ProceduralGenerationTool.Planets
 {
+    /// <summary>How the planet surface is shaded by the bundled Planet Surface shader.</summary>
+    public enum PlanetSurfaceMode
+    {
+        /// <summary>Elevation vertex colours only (the original look).</summary>
+        VertexColor = 0,
+        /// <summary>Vertex colours plus per-pixel soil / rock / deposit / water detail blended from terrain weights stored in UV3.</summary>
+        TerrainDetail = 1
+    }
+
     /// <summary>All inputs for one procedural planet. Same settings + same seed = same mesh.</summary>
     [Serializable]
     public sealed class PlanetSettings
@@ -55,6 +64,16 @@ namespace ProceduralGenerationTool.Planets
         [Range(0f, 1f)] public float landSmoothness = 0.08f;
         [Range(0f, 1f)] public float oceanSmoothness = 0.7f;
 
+        [Header("Texturing")]
+        [Tooltip("Vertex Color = original elevation colours. Terrain Detail = adds per-pixel soil, rock (slope), deposit/highlight (curvature) and water detail. Needs the Planet Surface shader.")]
+        public PlanetSurfaceMode surfaceMode = PlanetSurfaceMode.VertexColor;
+        [Range(1f, 80f), Tooltip("Terrain Detail: surface slope in degrees where rock covers half of the ground.")]
+        public float rockSlope = 22f;
+        [Range(0.05f, 1f), Tooltip("Terrain Detail: width of the transitions between soil, rock and curvature layers.")]
+        public float blendSoftness = 0.5f;
+        [Range(0f, 3f), Tooltip("Terrain Detail: strength of deposits in hollows and highlights on ridges (relative to this planet's typical curvature).")]
+        public float curvatureStrength = 1f;
+
         public PlanetSettings Clone()
         {
             var copy = (PlanetSettings)MemberwiseClone();
@@ -87,6 +106,7 @@ namespace ProceduralGenerationTool.Planets
                 AddGradient(landGradient); AddGradient(oceanGradient);
                 AddF(iceCaps); Add(iceColor.GetHashCode()); AddF(colorVariation);
                 AddF(landSmoothness); AddF(oceanSmoothness);
+                Add((int)surfaceMode); AddF(rockSlope); AddF(blendSoftness); AddF(curvatureStrength);
                 return h;
             }
         }
@@ -114,6 +134,10 @@ namespace ProceduralGenerationTool.Planets
             colorVariation = Finite(colorVariation, 0.08f, 0f, 0.3f);
             landSmoothness = Finite(landSmoothness, 0.08f, 0f, 1f);
             oceanSmoothness = Finite(oceanSmoothness, 0.7f, 0f, 1f);
+            if (surfaceMode != PlanetSurfaceMode.TerrainDetail) surfaceMode = PlanetSurfaceMode.VertexColor;
+            rockSlope = Finite(rockSlope, 22f, 1f, 80f);
+            blendSoftness = Finite(blendSoftness, 0.5f, 0.05f, 1f);
+            curvatureStrength = Finite(curvatureStrength, 1f, 0f, 3f);
             if (landGradient == null) landGradient = DefaultLandGradient();
             if (oceanGradient == null) oceanGradient = DefaultOceanGradient();
         }
